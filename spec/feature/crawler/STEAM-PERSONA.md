@@ -38,6 +38,20 @@
 
 polite delay (既定 1200ms/リクエスト) は Canalis 側が担う。
 
+### Steam Store の取得失敗
+
+- 新作一覧の取得に失敗した場合は `discoveryFailed: true` をサマリに記録し、既存の追跡アプリから処理を続ける。
+- レビュー集計の取得に失敗した新作は追跡登録せず、`failedSummaryApps` に数える。後続の新作は通常どおり判定する。
+- 増分レビューの取得に失敗した追跡アプリは `failedReviewApps` に数える。最終確認日時と打ち切り位置を保持し、次回も同じ位置から取得する。後続のアプリと横断投稿者の処理は続ける。
+- ステージと対象アプリ ID（該当時）を標準エラーに記録する。JSON 解析失敗時は応答本文をログに出さない。CLI は新作一覧と全追跡アプリの取得が失敗した場合も JSON サマリを出力し、終了コード 1 を返す。
+
+2026-12-03 の定期収集では初回と再試行の両方で JSON 解析が失敗し、サマリは出力されなかった。報告時点で既存の 257 ファイル、20,003 行に増減はなかった。エラーは HTML を示唆するが、失敗した URL と HTTP 応答の詳細は未特定。関連タスク `actio:7410048e-fec6-4ad7-82cc-084a14654a77`。
+
+```text
+C-11 discoverNewReleases(ports, store, opts): 一覧取得の失敗を空の検索結果と区別し、失敗したレビュー集計を追跡登録数に含めない
+C-12 trackAppReviews(ports, store, opts): レビュー取得に失敗したアプリ数を返し、全件失敗なら出現記録を追加しない
+```
+
 ## 3. 状態 (SPEC-STEAM-PERSONA-STORE)
 
 sidecar SQLite `data/external/.steam-persona.sqlite` (utterances / KG schema 不変)。

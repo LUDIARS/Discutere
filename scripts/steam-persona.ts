@@ -49,6 +49,7 @@ async function main(): Promise<void> {
   };
   const summary = await runSteamPersona(ports, opts);
   console.log(JSON.stringify(summary, null, 2));
+  if (summary.discoveryFailed && summary.failedReviewApps === summary.trackedTotal) process.exitCode = 1;
 }
 
 main().catch((err) => {

@@ -60,6 +60,9 @@ assert.equal(first.sightings, 3);
 assert.equal(first.detected, 1); // A1 のみ (2 アプリ)
 assert.equal(first.collectedAuthors, 1);
 assert.equal(first.collectedReviews, 2);
+assert.equal(first.discoveryFailed, false);
+assert.equal(first.failedSummaryApps, 0);
+assert.equal(first.failedReviewApps, 0);
 assert.deepEqual(fetchedUserIds, [A1]); // A2 (1 アプリ) は集中収集しない
 assert.equal(fs.existsSync(path.join(tmp, "unexpected.jsonl")), false); // 外部入力を出力パスに使わない
 
@@ -113,6 +116,73 @@ assert.ok(stopSeen.slice(-2).every((s) => s === "r1" || s === "r3")); // 前回�
   const again = await runSteamPersona(failingPorts, { dbPath: failDb, outDir: failOut, minTotalReviews: 200, now });
   assert.equal(again.collectedAuthors, 0);
   assert.equal(again.failedAuthors, 0);
+}
+
+// ---- 新作一覧と一部アプリのレビュー取得が失敗しても既存データから集中収集へ進む
+{
+  const failureDb = path.join(tmp, "state-store-failure.sqlite");
+  const failureOut = path.join(tmp, "authors-store-failure");
+  const store = openSteamPersonaStore(failureDb);
+  store.upsertApp({ appId: 111, title: "Game A", totalReviews: 500, at: 1 });
+  store.upsertApp({ appId: 222, title: "Game B", totalReviews: 500, at: 1 });
+  store.addAuthorSighting({ appId: 111, steamId: A1, recommendationId: "old-a", at: 2 });
+  store.markAppChecked(111, 2, "old-a");
+  store.close();
+
+  const logs: string[] = [];
+  const attemptedCursors: Array<string | undefined> = [];
+  const run = await runSteamPersona({
+    ...ports,
+    fetchNewReleases: async () => { throw new SyntaxError("Unexpected token '<', <html>response body</html>"); },
+    fetchAppReviews: async ({ appId, stopAtRecommendationId }) => {
+      if (appId === 111) {
+        attemptedCursors.push(stopAtRecommendationId);
+        throw new SyntaxError("Unexpected token '<'");
+      }
+      return [appReview("new-b", A1)];
+    },
+  }, { dbPath: failureDb, outDir: failureOut, now, log: (line) => logs.push(line) });
+
+  assert.equal(run.discoveryFailed, true);
+  assert.deepEqual(attemptedCursors, ["old-a"]);
+  assert.equal(run.scanned, 0);
+  assert.equal(run.failedReviewApps, 1);
+  assert.equal(run.sightings, 1);
+  assert.equal(run.collectedAuthors, 1);
+  assert.ok(fs.existsSync(path.join(failureOut, `${A1}.jsonl`)));
+  assert.ok(logs.includes("new releases fetch failed: invalid JSON response"));
+  assert.ok(logs.includes("app 111 reviews fetch failed: invalid JSON response"));
+  assert.ok(logs.every((line) => !line.includes("<html>")));
+
+  const updated = openSteamPersonaStore(failureDb);
+  const [appA, appB] = updated.listApps();
+  assert.equal(appA?.lastRecommendationId, "old-a");
+  assert.equal(appA?.lastCheckedAt, 2);
+  assert.equal(appB?.lastRecommendationId, "new-b");
+  assert.equal(appB?.lastCheckedAt, now());
+  updated.close();
+}
+
+// ---- 新作の集計失敗はそのアプリだけに限定し、後続を追跡登録する
+{
+  const summaryDb = path.join(tmp, "state-summary-failure.sqlite");
+  const logs: string[] = [];
+  const run = await runSteamPersona({
+    ...ports,
+    fetchTotalReviews: async (appId) => {
+      if (appId === 111) throw new SyntaxError("Unexpected token '<'");
+      return appId === 222 ? 500 : 50;
+    },
+    fetchAppReviews: async () => [],
+  }, { dbPath: summaryDb, outDir, now, log: (line) => logs.push(line) });
+  assert.equal(run.discoveryFailed, false);
+  assert.equal(run.scanned, 3);
+  assert.equal(run.trackedNew, 1);
+  assert.equal(run.failedSummaryApps, 1);
+  assert.ok(logs.includes("app 111 review summary fetch failed: invalid JSON response"));
+  const tracked = openSteamPersonaStore(summaryDb);
+  assert.deepEqual(tracked.listApps().map(({ appId }) => appId), [222]);
+  tracked.close();
 }
 
 // ---- mapUserReviewToUtterance: recommended 不明なら signal を持たない

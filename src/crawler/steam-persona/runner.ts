@@ -31,6 +31,9 @@ export interface SteamPersonaRunSummary {
   scanned: number;
   trackedNew: number;
   trackedTotal: number;
+  discoveryFailed: boolean;
+  failedSummaryApps: number;
+  failedReviewApps: number;
   sightings: number;
   detected: number;
   collectedAuthors: number;
@@ -71,6 +74,9 @@ export async function runSteamPersona(
       scanned: discover.scanned,
       trackedNew: discover.tracked,
       trackedTotal: store.listApps().length,
+      discoveryFailed: discover.discoveryFailed,
+      failedSummaryApps: discover.failedSummaryApps,
+      failedReviewApps: track.failedApps,
       sightings: track.sightings,
       detected: detected.length,
       collectedAuthors: collect.authors,

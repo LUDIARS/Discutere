@@ -52,3 +52,9 @@ export interface SteamFetchPorts {
   }): Promise<AppReviewEntry[]>;
   fetchUserReviews(opts: { steamId: string }): Promise<UserReviewEntry[]>;
 }
+
+/** JSON パーサーの例外に含まれうる応答本文を運用ログへ流さない。 */
+export function describeSteamFetchError(error: unknown): string {
+  if (error instanceof SyntaxError) return "invalid JSON response";
+  return error instanceof Error ? error.message : "unknown fetch error";
+}

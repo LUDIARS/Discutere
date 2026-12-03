@@ -65,6 +65,24 @@
                           "criterion": "C-10 verifyPlaytestRuntimeClang(report): 後置条件なしの契約を使う翻訳単位が Praesidium の Clang 解析に通る",
                           "mode": "observe",
                           "file": "src/flow/verify-playtest-runtime-clang.ts"
+                      },
+                      {
+                          "id": "C-11",
+                          "module": "src/flow/contracts/steam-persona-discovery.contract.ts",
+                          "sample": 1,
+                          "symbol": "discoverNewReleases",
+                          "criterion": "C-11 discoverNewReleases(ports, store, opts): 一覧取得の失敗を空の検索結果と区別し、失敗したレビュー集計を追跡登録数に含めない",
+                          "mode": "observe",
+                          "file": "src/crawler/steam-persona/discover.ts"
+                      },
+                      {
+                          "id": "C-12",
+                          "module": "src/flow/contracts/steam-persona-tracking.contract.ts",
+                          "sample": 1,
+                          "symbol": "trackAppReviews",
+                          "criterion": "C-12 trackAppReviews(ports, store, opts): レビュー取得に失敗したアプリ数を返し、全件失敗なら出現記録を追加しない",
+                          "mode": "observe",
+                          "file": "src/crawler/steam-persona/track.ts"
                       }
                   ],
     "runtimeFile":  "src/flow/contracts/runtime.ts"
