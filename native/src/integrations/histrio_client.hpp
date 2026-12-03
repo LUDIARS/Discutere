@@ -12,6 +12,7 @@ struct HistrioProfile {
     std::string patternId;
     std::string patternVersion;
     std::optional<std::string> tone;
+    std::optional<std::string> source;
 };
 
 struct HistrioScriptPattern {

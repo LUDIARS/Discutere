@@ -55,7 +55,10 @@ std::optional<HistrioProfile> parse_histrio_profile(const Json& body, std::strin
     auto version = json_string(body, "script_pattern_version");
     if (id != persona_id || (ns != "di" && ns != "shared") || !valid_key(pattern) || !valid_key(version))
         return std::nullopt;
-    return HistrioProfile{std::move(pattern), std::move(version), egogram_tone(json_object(body, "egogram"))};
+    const auto source = json_string(body, "source");
+    const bool known_source = source == "registered" || source == "seed" || source == "questionnaire";
+    return HistrioProfile{std::move(pattern), std::move(version), egogram_tone(json_object(body, "egogram")),
+                          known_source ? std::optional(source) : std::nullopt};
 }, body, persona_id); /* augur-inject:contract-end:afa59e55 */ }
 
 std::optional<std::vector<HistrioScriptPattern>> parse_patterns(const Json& body) {

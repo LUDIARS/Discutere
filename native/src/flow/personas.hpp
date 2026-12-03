@@ -51,6 +51,8 @@ struct LifeScriptContext {
     std::string exchange;
     std::string stress;
     std::optional<std::string> tone;
+    /** Histrio プロフィールで脚本を選んだ経路。source は脚本文の取得元。 */
+    std::optional<std::string> profileSource;
 };
 
 struct FlowPersona {

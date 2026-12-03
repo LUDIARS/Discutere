@@ -24,6 +24,15 @@ neco (2026-11-24)「Di の議論者はワンオフで作られた人格なので
 
 Histrio へ登録・照会するのは型の `tpl-` ID。登録時に各型の脚本 ID と、主要ドライバーが分散するように選んだ Histrio のシードを渡す。セッションごとの割り当ては `flow_session_persona.debater_template_id` に記録する。実装参照は `actio:d4ddf2a8-8c2b-40b2-b8b2-0e722893d224`。
 
+## 議論での脚本利用の確認
+
+確認タスクは `actio:ef6c26ad-a0ed-4068-84a5-581293c5dea4`。
+
+- 通常モードでは、プールから選ばれた議論者について `flow_session_persona.debater_template_id` の `tpl-` ID とログの `template` を照合する。
+- 代理モードでは、Histrio ID を持つ Steam 代理について `script_pattern_source` とログを照合する。代理には `tpl-` ID を割り当てない。取得できた脚本は定立と応酬で推測の反応傾向として使う。
+- `論述パターン (...)` の `session` は DB の `session_id` と一致する。`mode` は `normal` または `proxy`。脚本文の取得元は `histrio` または `di` で、Histrio がプロフィールで返した選定元は `profile_source` に記録する。`[histrio … profile_source=registered]` または `[histrio … profile_source=seed]` なら、Histrio の脚本文とプロフィール選定元の両方を確認できる。
+- プロフィール取得に失敗した場合は、同じ `session` の「議論開始時の脚本割り当てを維持します」と、その後の同セッションの発話を確認する。カタログだけの失敗で Di の写しを使った場合、`profile_source` はプロフィールの選定元を示し、`script_pattern_source` は `di` になる。
+
 ## Voluptas 取込契約
 
 入力は JSON 配列、または `{ "personas": [...] }` とする。

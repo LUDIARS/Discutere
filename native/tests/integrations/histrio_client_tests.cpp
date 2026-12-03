@@ -70,7 +70,9 @@ TEST_CASE("Histrio parses namespace-scoped responses and classifies missing and 
         if (id == "missing") return http::Response::text("unknown", 404);
         if (id == "broken") return http::Response::text("{");
         if (id == "oversized") return http::Response::text(std::string(513u << 10, 'x'));
-        return http::Response::json(profile_for(id == "wrong-id" ? "other" : id));
+        auto profile = profile_for(id == "wrong-id" ? "other" : id);
+        if (id == "unknown-source") profile["source"] = "seed\nforged";
+        return http::Response::json(profile);
     });
     stub.router->get("/v1/script-patterns", [](http::Request& request) {
         if (request.query("namespace") != "di") return http::Response::text("bad namespace", 400);
@@ -82,6 +84,10 @@ TEST_CASE("Histrio parses namespace-scoped responses and classifies missing and 
     CHECK_EQ(found.value->patternId, std::string("until"));
     CHECK_EQ(found.value->patternVersion, std::string("hi-v1"));
     CHECK_EQ(found.value->tone.value_or(""), std::string("相手を気遣って"));
+    CHECK(!found.value->source);
+    const auto unknown_source = client.profile("unknown-source");
+    CHECK(unknown_source.value);
+    CHECK(!unknown_source.value->source);
     const auto catalog = client.script_patterns();
     CHECK(catalog.value);
     CHECK_EQ(catalog.value->at(0).healthy, std::string("前提を確認する"));
@@ -109,7 +115,7 @@ TEST_CASE("Histrio stops a slow response at the request deadline") {
     CHECK(elapsed >= 1400ms && elapsed < 2400ms);
 }
 
-TEST_CASE("Histrio uses template and Steam IDs and retains assigned patterns on 404 or malformed profiles") {
+TEST_CASE("Histrio uses template and Steam IDs and retains assigned patterns when profiles are unavailable") {
     std::atomic<int> profiles{0};
     std::atomic<int> catalogs{0};
     Stub stub;
@@ -119,9 +125,11 @@ TEST_CASE("Histrio uses template and Steam IDs and retains assigned patterns on 
         if (request.query("namespace") != "di" ||
             (id != "tpl-available" && id != "tpl-missing" && id != "tpl-broken" && id != "steam-reviewer"))
             return http::Response::text("unexpected ID or namespace", 400);
-        if (id == "tpl-missing") return http::Response::text("unknown", 404);
+        if (id == "tpl-missing") return http::Response::text("unavailable", 503);
         if (id == "tpl-broken") return http::Response::json(profile_for("wrong"));
-        return http::Response::json(profile_for(id));
+        auto profile = profile_for(id);
+        profile["source"] = id == "steam-reviewer" ? "seed" : "registered";
+        return http::Response::json(profile);
     });
     stub.router->get("/v1/script-patterns", [&](http::Request&) {
         ++catalogs;
@@ -154,10 +162,16 @@ TEST_CASE("Histrio uses template and Steam IDs and retains assigned patterns on 
     CHECK_EQ(warnings.size(), 2u);
     CHECK(warnings[0].find("tpl-broken") != std::string::npos);
     CHECK(warnings[1].find("tpl-missing") != std::string::npos);
+    CHECK(warnings[1].find("議論開始時の脚本割り当てを維持します") != std::string::npos);
     CHECK_EQ(cast[0].stance, std::string("con"));
     CHECK(cast[0].lifeScript);
     CHECK_EQ(cast[0].lifeScript->source, std::string("histrio"));
     CHECK_EQ(cast[0].lifeScript->version, std::string("hi-v1"));
+    CHECK_EQ(cast[0].lifeScript->profileSource.value_or(""), std::string("registered"));
+    const auto normal_log = argument_pattern_log({cast[0], cast[1]}, local.version, "session-normal", false);
+    CHECK(normal_log.find("[template=tpl-available] [histrio hi-v1 profile_source=registered]") != std::string::npos);
+    CHECK(normal_log.find("always/deduction [template=tpl-missing]") != std::string::npos);
+    CHECK(normal_log.ends_with(" / session=session-normal mode=normal"));
     const auto opening = argument_pattern_lines(cast[0], ArgumentPhase::position, false, local);
     CHECK(opening[0].find("Histrio 脚本") != std::string::npos);
     CHECK(opening[0].find("前提を確認する") != std::string::npos);
@@ -169,6 +183,17 @@ TEST_CASE("Histrio uses template and Steam IDs and retains assigned patterns on 
     CHECK_EQ(argument_pattern_lines(cast[1], ArgumentPhase::position, false, local).size(), 2u);
     CHECK_EQ(cast[2].scriptPattern.value_or(""), std::string("always"));
     CHECK(cast[3].lifeScript);
+    const auto proxy_log = argument_pattern_log({cast[3], cast[4]}, local.version, "session-proxy", true);
+    CHECK(proxy_log.find("[histrio hi-v1 profile_source=seed]") != std::string::npos);
+    CHECK(proxy_log.find("template=") == std::string::npos);
+    CHECK(proxy_log.ends_with(" / session=session-proxy mode=proxy"));
+    const auto proxy_opening = argument_pattern_lines(cast[3], ArgumentPhase::position, false, local);
+    CHECK(!proxy_opening.empty());
+    CHECK(proxy_opening[0].find("(推測): 「Histrio 脚本」― 前提を確認する") != std::string::npos);
+    const auto proxy_pressed = argument_pattern_lines(cast[3], ArgumentPhase::exchange, true, local);
+    CHECK(!proxy_pressed.empty());
+    CHECK(proxy_pressed[0].find("不足条件を問い直す") != std::string::npos);
+    CHECK(argument_pattern_lines(cast[4], ArgumentPhase::position, false, local).empty());
     for (std::size_t i : {4u, 5u, 6u, 7u}) CHECK(!cast[i].lifeScript);
     CHECK(cast[8].lifeScript);
 }
@@ -176,7 +201,9 @@ TEST_CASE("Histrio uses template and Steam IDs and retains assigned patterns on 
 TEST_CASE("Histrio uses the Di copy if only the catalog fails") {
     Stub stub;
     stub.router->get("/v1/personas/:id/profile", [](http::Request& request) {
-        return http::Response::json(profile_for(request.param("id")));
+        auto profile = profile_for(request.param("id"));
+        profile["source"] = "registered";
+        return http::Response::json(profile);
     });
     stub.router->get("/v1/script-patterns", [](http::Request&) { return http::Response::text("{"); });
     const HistrioClient client(stub.start());
@@ -188,6 +215,9 @@ TEST_CASE("Histrio uses the Di copy if only the catalog fails") {
     CHECK_EQ(cast[0].lifeScript->id, std::string("until"));
     CHECK_EQ(cast[0].lifeScript->source, std::string("di"));
     CHECK_EQ(cast[0].lifeScript->version, local.version);
+    CHECK_EQ(cast[0].lifeScript->profileSource.value_or(""), std::string("registered"));
+    const auto line = argument_pattern_log(cast, local.version, "session-copy", false);
+    CHECK(line.find("[di " + local.version + " profile_source=registered]") != std::string::npos);
 }
 
 TEST_CASE("Debater template assignment is deterministic and exhausts the catalog before repeating") {

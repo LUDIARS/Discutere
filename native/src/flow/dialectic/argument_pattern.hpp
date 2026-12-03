@@ -40,4 +40,8 @@ enum class ArgumentPhase { position, exchange };
 std::vector<std::string> argument_pattern_lines(const FlowPersona& persona, ArgumentPhase phase, bool pressed,
                                                 const ArgumentPatternCatalog& catalog);
 
+/** 適用された脚本の議論ログ。脚本が無ければ空。 */
+std::string argument_pattern_log(const std::vector<FlowPersona>& cast, const std::string& catalog_version,
+                                 const std::string& session_id, bool proxy_mode);
+
 } // namespace di::flow::dialectic

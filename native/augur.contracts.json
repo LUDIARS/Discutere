@@ -10,6 +10,8 @@
     {"id":"C-11","file":"src/integrations/histrio_client.cpp","symbol":"parse_histrio_profile","module":"src/integrations/contracts/histrio_profile.hpp","criterion":"C-11 parse_histrio_profile(body, persona_id): 要求した人物に一致し、脚本 ID と版を持つプロフィールだけを受理する"},
     {"id":"C-12","file":"src/flow/dialectic/histrio_context.cpp","symbol":"resolve_histrio_pattern","module":"src/flow/dialectic/contracts/histrio_pattern.hpp","criterion":"C-12 resolve_histrio_pattern(profile, remote, local): 取得した脚本は ID と版が一致するものを優先し、カタログ取得失敗時は同じ ID の Di 写しを使う"},
     {"id":"C-13","file":"src/flow/debater_templates.cpp","symbol":"assign_debater_templates","module":"src/flow/contracts/debater_templates.hpp","criterion":"C-13 assign_debater_templates(cast, session_id): プール参加者だけに登録用テンプレート ID を割り当て、全種を使うまで同席者と重複させない"},
-    {"id":"C-14","file":"src/flow/dialectic/histrio_context.cpp","symbol":"histrio_lookup_id","module":"src/flow/dialectic/contracts/histrio_lookup.hpp","criterion":"C-14 histrio_lookup_id(persona): 通常議論はテンプレート ID、Steam 代理は明示された Histrio ID を使い、対象外は照会しない"}
+    {"id":"C-14","file":"src/flow/dialectic/histrio_context.cpp","symbol":"histrio_lookup_id","module":"src/flow/dialectic/contracts/histrio_lookup.hpp","criterion":"C-14 histrio_lookup_id(persona): 通常議論はテンプレート ID、Steam 代理は明示された Histrio ID を使い、対象外は照会しない"},
+    {"id":"C-15","file":"src/flow/dialectic/argument_pattern.cpp","symbol":"argument_pattern_log","module":"src/flow/dialectic/contracts/argument_pattern_log.hpp","criterion":"C-15 argument_pattern_log(cast, catalog_version, session_id, proxy_mode): セッションとモードを示し、割り当てたテンプレートと採用した Histrio プロフィールの出所を表示する"},
+    {"id":"C-16","file":"src/flow/dialectic/argument_pattern.cpp","symbol":"argument_pattern_lines","module":"src/flow/dialectic/contracts/proxy_argument_pattern.hpp","criterion":"C-16 argument_pattern_lines(persona, phase, pressed, catalog): Steam 代理の取得済み脚本を推測の反応傾向として使い、脚本なしの代理と進行役には追加しない"}
   ]
 }

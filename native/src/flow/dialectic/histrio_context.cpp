@@ -22,14 +22,14 @@ std::optional<LifeScriptContext> resolve_histrio_pattern(const HistrioProfile& p
         for (const auto& pattern : *remote) {
             if (pattern.id == profile.patternId && pattern.version == profile.patternVersion)
                 return LifeScriptContext{pattern.id, pattern.version, "histrio", pattern.label,
-                                         pattern.healthy, pattern.healthy, pattern.stress, profile.tone};
+                                         pattern.healthy, pattern.healthy, pattern.stress, profile.tone, profile.source};
         }
         return std::nullopt;
     }
     for (const auto& pattern : local.scriptPatterns) {
         if (pattern.id == profile.patternId)
             return LifeScriptContext{pattern.id, local.version, "di", pattern.label,
-                                     pattern.position, pattern.exchange, pattern.stress, profile.tone};
+                                     pattern.position, pattern.exchange, pattern.stress, profile.tone, profile.source};
     }
     return std::nullopt;
 }, profile, remote, local); /* augur-inject:contract-end:3167948a */ }

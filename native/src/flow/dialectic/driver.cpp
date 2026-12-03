@@ -186,20 +186,16 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
         if (!proxy_mode)
             assign_argument_patterns(initial.cast, theme, parse_argument_pattern_overrides(paper_system, catalog), catalog);
         const integrations::HistrioClient histrio(env::get_nonempty("HISTRIO_URL").value_or(""));
-        apply_histrio_context(initial.cast, histrio, catalog, warn);
+        apply_histrio_context(initial.cast, histrio, catalog, [&](const std::string& message) {
+            warn(message + " / session=" + session_id + (proxy_mode ? " mode=proxy" : " mode=normal"));
+        });
         for (const auto& p : initial.cast) {
             if (p.id == initial.pro.id) initial.pro = p;
             if (p.id == initial.con.id) initial.con = p;
         }
         record_session_argument_patterns(session_id, initial.cast, catalog.version);
-        std::vector<std::string> labels;
-        for (const auto& p : initial.cast) {
-            if (!p.scriptPattern) continue;
-            auto label = p.name + "=" + *p.scriptPattern + "/" + p.reasoningStyle.value_or("-");
-            if (p.lifeScript) label += " [" + p.lifeScript->source + " " + p.lifeScript->version + "]";
-            labels.push_back(std::move(label));
-        }
-        if (!labels.empty()) log("論述パターン (" + catalog.version + "): " + str::join(labels, ", "));
+        const auto pattern_log = argument_pattern_log(initial.cast, catalog.version, session_id, proxy_mode);
+        if (!pattern_log.empty()) log(pattern_log);
     }
     FlowPersona pro = initial.pro;
     FlowPersona con = initial.con;

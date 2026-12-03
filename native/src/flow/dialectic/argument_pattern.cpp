@@ -4,6 +4,9 @@
 #include <set>
 
 #include "base/strings.hpp"
+#include "playtest/contracts/runtime.hpp" /* augur-inject:import:09cbc275 */
+#include "contracts/argument_pattern_log.hpp" /* augur-inject:contract-predicate:6c7bac3a */
+#include "contracts/proxy_argument_pattern.hpp" /* augur-inject:contract-predicate:be254e18 */
 
 namespace di::flow::dialectic {
 
@@ -108,9 +111,9 @@ void assign_argument_patterns(std::vector<FlowPersona>& cast, const std::string&
 }
 
 std::vector<std::string> argument_pattern_lines(const FlowPersona& persona, ArgumentPhase phase, bool pressed,
-                                                const ArgumentPatternCatalog& catalog) {
+                                                const ArgumentPatternCatalog& catalog) { return ::augur::invoke_observed(::augur::ContractSpec{"C-16", "e2907a27", "src/flow/dialectic/argument_pattern.cpp:110"}, di::flow::dialectic::checks::proxy_argument_pattern, [&]() -> std::vector<std::string> { /* augur-inject:contract-wrap:e2907a27 */
     std::vector<std::string> lines;
-    if (!is_patterned(persona)) return lines;
+    if (persona.role == "facilitator" || (persona.proxy && !persona.lifeScript)) return lines;
     const ScriptPattern* sp = persona.scriptPattern ? find_script_pattern(catalog, *persona.scriptPattern) : nullptr;
     const ReasoningStyle* rs = persona.reasoningStyle ? find_reasoning_style(catalog, *persona.reasoningStyle) : nullptr;
     if (persona.lifeScript) {
@@ -124,8 +127,28 @@ std::vector<std::string> argument_pattern_lines(const FlowPersona& persona, Argu
         lines.push_back("あなたの論じ方の癖: " + habit +
                         " (癖の名前は名乗らない。データと論拠は分けて書き、人を否定せず論拠に反論する)");
     }
-    if (rs) lines.push_back(rs->line);
+    if (rs && !persona.proxy) lines.push_back(rs->line);
     return lines;
-}
+}, persona, phase, pressed, catalog); /* augur-inject:contract-end:e2907a27 */ }
+
+std::string argument_pattern_log(const std::vector<FlowPersona>& cast, const std::string& catalog_version,
+                                 const std::string& session_id, bool proxy_mode) { return ::augur::invoke_observed(::augur::ContractSpec{"C-15", "84a921fe", "src/flow/dialectic/argument_pattern.cpp:131"}, di::flow::dialectic::checks::argument_pattern_log, [&]() -> std::string { /* augur-inject:contract-wrap:84a921fe */
+    std::vector<std::string> labels;
+    for (const auto& persona : cast) {
+        if (!persona.scriptPattern) continue;
+        auto label = persona.name + "=" + *persona.scriptPattern + "/" + persona.reasoningStyle.value_or("-");
+        if (persona.debaterTemplateId) label += " [template=" + *persona.debaterTemplateId + "]";
+        if (persona.lifeScript) {
+            const auto& script = *persona.lifeScript;
+            label += " [" + script.source + " " + script.version;
+            if (script.profileSource) label += " profile_source=" + *script.profileSource;
+            label += "]";
+        }
+        labels.push_back(std::move(label));
+    }
+    if (labels.empty()) return {};
+    return "論述パターン (" + catalog_version + "): " + str::join(labels, ", ") +
+           " / session=" + session_id + (proxy_mode ? " mode=proxy" : " mode=normal");
+}, cast, catalog_version, session_id, proxy_mode); /* augur-inject:contract-end:84a921fe */ }
 
 } // namespace di::flow::dialectic
