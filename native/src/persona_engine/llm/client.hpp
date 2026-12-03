@@ -27,6 +27,12 @@ struct LLMInvokeArgs {
      * ほかのクライアントは使わない (prompt の全文を送る)。prompt の先頭と一致しなければ無視される。
      */
     std::optional<std::string> sharedContext;
+    /**
+     * プロンプトキャッシュを使うか (既定 true)。一度きりの短い判定は false にする: claude -p のキャッシュ書き込みは
+     * 1 時間保持で入力の 2 倍の料金になり、使い回さない呼び出しでは割高 (spec/feature/claude-context-fork.md §6)。
+     * claude -p だけが見る (env DISABLE_PROMPT_CACHING=1)。ほかのクライアントは無視する。
+     */
+    bool promptCache = true;
     std::optional<std::string> system;
     std::optional<std::string> model;
     std::optional<int> maxTokens;

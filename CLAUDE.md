@@ -396,6 +396,8 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   残りだけ送る (隔離起動のときだけ)。発言 1 回の書き込みは約 5.4 千 → 1〜2.3 千トークン。親が作れない・枝が失敗したら全文で送る。
   第 2 段 (論点ごと): 共有文脈の前提ルールと論点の間に「これまでの論点の結論」(決着から作った 1 行、LLM なし、2,000 字まで) を
   入れ、後の論点は前の結論を前提に論じる (`prior_issues.hpp`、`flow.dialectic.priorIssues` 既定 true)。
+  一度きりの判定 (規則の点検・認めたかの判定・対立の分類・止揚に進むかの判定) は `LLMInvokeArgs.promptCache = false`
+  (claude -p を `DISABLE_PROMPT_CACHING=1` で起動)。キャッシュの書き込みは 1 時間保持で入力の 2 倍の料金のため (§6、入力分 約 26% 減)。
 - **論述パターン (2026-11-23, `spec/plan/2026-11-23-argument-patterns.md`)**: 議論者 (進行役・代理以外) に人生脚本パターン
   (`until` / `after` / `never` / `always` / `almost` / `open_ended`、Histrio 由来) と論じ方の好み (演繹 / 帰納 / アブダクション) を
   1 つずつ持たせ、あえて不完全な人間として論じさせる。癖は言い過ぎ・前例への固執・保留など「何をどれだけ強く言うか」に出し、

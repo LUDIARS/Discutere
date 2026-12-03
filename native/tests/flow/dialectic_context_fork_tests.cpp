@@ -202,6 +202,35 @@ TEST_CASE("枝分かれ: 枝が失敗したら親を忘れて全文で送り直�
     CHECK_EQ(r.text, std::string("CTXrest"));
     CHECK_EQ(line_count(dir + "/calls.log"), 3);  // 親 → 枝 (失敗) → 全文
 }
+
+TEST_CASE("キャッシュなし: promptCache=false のときだけ DISABLE_PROMPT_CACHING=1 で claude を起動する") {
+    const std::string dir = "/tmp/di-fake-claude-nocache-" + std::to_string(::getpid());
+    di::fs::ensure_dir(dir);
+    const std::string fake = dir + "/claude";
+    di::fs::write_file_atomic(fake, "#!/bin/sh
+cat > /dev/null
+"
+                                    "printf '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"[%s]\",\"session_id\":\"s\"}' \"$DISABLE_PROMPT_CACHING\"
+");
+    ::chmod(fake.c_str(), 0755);
+    ::unsetenv("DISABLE_PROMPT_CACHING");
+    ClaudeCliClientOptions o;
+    o.cliPath = fake;
+    o.isolate = true;
+    o.isolatedHome = dir + "/home";
+    o.defaultTimeoutMs = 10'000;
+    ClaudeCliClient client(o);
+    LLMInvokeArgs a;
+    a.prompt = "judge";
+    a.promptCache = false;
+    const auto off = client.invoke(a);
+    CHECK(off.ok);
+    CHECK_EQ(off.text, std::string("[1]"));
+    a.promptCache = true;
+    const auto on = client.invoke(a);
+    CHECK(on.ok);
+    CHECK_EQ(on.text, std::string("[]"));
+}
 #endif
 
 DI_TEST_MAIN()

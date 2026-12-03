@@ -99,6 +99,7 @@ std::string judge_rule_violation(persona_engine::LLMClient& llm, const RuleJudge
                                  const std::optional<std::string>& model, const WarnFn& warn) {
     persona_engine::LLMInvokeArgs call;
     call.prompt = build_rule_judge_prompt(input);
+    call.promptCache = false;  // 一度きりの判定 (キャッシュ書き込みは割高、claude-context-fork.md §6)
     if (model && !model->empty()) call.model = *model;
     call.maxTokens = 50;
     const auto result = llm.invoke(call);
@@ -150,6 +151,7 @@ std::string judge_concession(persona_engine::LLMClient& llm, const std::string& 
                              const std::optional<std::string>& model, const WarnFn& warn) {
     persona_engine::LLMInvokeArgs call;
     call.prompt = build_concession_prompt(target_text, reply_text);
+    call.promptCache = false;  // 一度きりの判定 (キャッシュ書き込みは割高、claude-context-fork.md §6)
     if (model && !model->empty()) call.model = *model;
     call.maxTokens = 50;
     const auto result = llm.invoke(call);

@@ -138,7 +138,7 @@ std::optional<std::string> parse_claude_cli_session_id(const std::string& raw, s
 
 ClaudeCliClient::RunOutcome ClaudeCliClient::run_once(const std::vector<std::string>& cli_args, const std::string& stdin_data,
                                                       const std::string& log_prompt, const std::optional<std::string>& model,
-                                                      long long timeout_ms, bool isolated, const std::string& home) {
+                                                      long long timeout_ms, bool isolated, const std::string& home, bool prompt_cache) {
     auto env = env::snapshot();
     if (git_bash_path_) env["CLAUDE_CODE_GIT_BASH_PATH"] = *git_bash_path_;
 #ifdef _WIN32
@@ -154,6 +154,7 @@ ClaudeCliClient::RunOutcome ClaudeCliClient::run_once(const std::vector<std::str
     // Lictor / Concordia 連携を持ち込まない。
     env.erase("CONCORDIA_HOOK");
     env.erase("LICTOR_PORT");
+    if (!prompt_cache) env["DISABLE_PROMPT_CACHING"] = "1";
 
     const std::string command = cli_path_ + " " + str::join(cli_args, " ");
     const auto started = time::steady_ms();
@@ -268,7 +269,7 @@ LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
             parents_->evict(key);
         }
     }
-    return run_once(cli_args, prompt, prompt, model, timeout_ms, isolated, home).result;
+    return run_once(cli_args, prompt, prompt, model, timeout_ms, isolated, home, args.promptCache).result;
 }
 
 std::string claude_cli_exit_error(int exit_code, const std::string& err, const std::string& out) {

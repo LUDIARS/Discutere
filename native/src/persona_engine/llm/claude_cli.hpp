@@ -55,7 +55,7 @@ private:
     };
     /** claude を 1 回起動する (記録・費用の報告もここ)。log_prompt は記録に残す論理上の全文。 */
     RunOutcome run_once(const std::vector<std::string>& cli_args, const std::string& stdin_data, const std::string& log_prompt,
-                        const std::optional<std::string>& model, long long timeout_ms, bool isolated, const std::string& home);
+                        const std::optional<std::string>& model, long long timeout_ms, bool isolated, const std::string& home, bool prompt_cache = true);
 
     std::shared_ptr<ClaudeParentSessions> parents_;
     std::string cli_path_;

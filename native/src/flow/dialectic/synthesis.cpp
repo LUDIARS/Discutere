@@ -140,6 +140,7 @@ std::string elevation_gate(persona_engine::LLMClient& llm, const std::optional<s
     if (both && str::js_length(e) < 20) return "compromise";
 
     persona_engine::LLMInvokeArgs call;
+    call.promptCache = false;  // 一度きりの判定 (キャッシュ書き込みは割高、claude-context-fork.md §6)
     call.prompt = "統合案の「新しい枠」の記述です:\n\"" + e + "\"\n\n" +
                   "これは (a) 上位目標の発見・適用条件の分割・問題の再定義など**新しい枠の導入**か、" +
                   "(b) 実質「両方やる」「折半する」でしかない**折衷**か。\n" +
