@@ -6,9 +6,11 @@
 #include "base/env.hpp"
 #include "base/fsutil.hpp"
 #include "base/json.hpp"
+#include "base/log.hpp"
 #include "base/strings.hpp"
 #include "base/time.hpp"
 #include "lib/one_shot/one_shot.hpp"
+#include "persona_engine/llm/claude_parent_sessions.hpp"
 #include "persona_engine/llm/concordia_cost.hpp"
 #include "persona_engine/llm/llm_vg.hpp"
 #include "persona_engine/llm/model_spec.hpp"
@@ -45,7 +47,9 @@ ClaudeCliClient::ClaudeCliClient(ClaudeCliClientOptions options)
       default_model_(std::move(options.defaultModel)),
       max_output_bytes_(options.maxOutputBytes.value_or(kClaudeCliMaxOutputBytes)),
       isolate_(options.isolate),
-      isolated_home_(std::move(options.isolatedHome)) {}
+      isolated_home_(std::move(options.isolatedHome)) {
+    parents_ = std::make_shared<ClaudeParentSessions>();
+}
 
 std::string compose_prompt(const std::optional<std::string>& system, const std::string& user) {
     if (!system || system->empty()) return user;
@@ -104,21 +108,37 @@ LLMResult parse_claude_cli_result(const std::string& raw, std::size_t max_bytes)
     return LLMResult::success(text, usage);
 }
 
-LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
-    const long long timeout_ms = args.timeoutMs.value_or(default_timeout_ms_);
-    const std::optional<std::string> model = args.model ? args.model : default_model_;
-    const std::string prompt = compose_prompt(args.system, args.prompt);
-    if (model && !model->empty()) {
-        if (auto err = validate_model_spec(parse_model_spec(model), ModelProvider::claude))
-            return LLMResult::failure("claude cli: " + *err);
+std::vector<std::string> claude_fork_args(std::vector<std::string> base, const std::string& parent_session_id) {
+    // 枝の会話は親に積み上げず、ディスクにも残さない (1 議論で 100 本を超える枝の記録を作らない)。
+    base.insert(base.end(), {"--resume", parent_session_id, "--fork-session", "--no-session-persistence"});
+    return base;
+}
+
+std::string claude_parent_prompt(const std::optional<std::string>& system, const std::string& shared_context) {
+    return compose_prompt(system, shared_context + "\n---\nここまでが議論の前提です。このあと発言の依頼が来ます。今は「了解」とだけ返してください。");
+}
+
+std::optional<std::string> parse_claude_cli_session_id(const std::string& raw, std::size_t max_bytes) {
+    JsonLimits limits;
+    limits.max_bytes = max_bytes;
+    auto parsed = parse_json(str::trim(raw), limits, nullptr);
+    if (!parsed) return std::nullopt;
+    const Json* env = nullptr;
+    if (parsed->is_object()) {
+        env = &*parsed;
+    } else if (parsed->is_array()) {
+        for (const auto& e : *parsed)
+            if (e.is_object() && json_string(e, "type") == "result") env = &e;
     }
-    const bool isolated = isolate_.value_or(isolation_defaults().isolate);
-    std::string home;
-    if (isolated) {
-        home = isolated_home_.value_or(isolation_defaults().home.empty() ? default_claude_cli_home() : isolation_defaults().home);
-        fs::ensure_dir(home);
-    }
-    const auto cli_args = claude_cli_args(model, args.conversationOnly, isolated);
+    if (!env) return std::nullopt;
+    auto id = json_opt_string(*env, "session_id");
+    if (!id || id->empty()) return std::nullopt;
+    return id;
+}
+
+ClaudeCliClient::RunOutcome ClaudeCliClient::run_once(const std::vector<std::string>& cli_args, const std::string& stdin_data,
+                                                      const std::string& log_prompt, const std::optional<std::string>& model,
+                                                      long long timeout_ms, bool isolated, const std::string& home) {
     auto env = env::snapshot();
     if (git_bash_path_) env["CLAUDE_CODE_GIT_BASH_PATH"] = *git_bash_path_;
 #ifdef _WIN32
@@ -137,32 +157,37 @@ LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
 
     const std::string command = cli_path_ + " " + str::join(cli_args, " ");
     const auto started = time::steady_ms();
+    RunOutcome outcome;
     proc::Result run;
     try {
         lib::one_shot::RunOptions options;
         options.env = env;
         options.cwd = isolated ? home : env::cwd();
-        options.stdin_data = prompt;
+        options.stdin_data = stdin_data;
         options.timeout = std::chrono::milliseconds(timeout_ms);
         options.max_stdout = max_output_bytes_;
         run = lib::one_shot::run(cli_path_, cli_args, options);
     } catch (const std::exception& e) {
-        report_concordia_cost_one_shot({"discutere", "claude", command, model, env::cwd(), prompt, "error", -1,
+        report_concordia_cost_one_shot({"discutere", "claude", command, model, env::cwd(), log_prompt, "error", -1,
                                         time::steady_ms() - started, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
                                         Json{{"error", e.what()}}});
-        return LLMResult::failure(std::string("claude cli spawn failed: ") + e.what());
+        outcome.result = LLMResult::failure(std::string("claude cli spawn failed: ") + e.what());
+        return outcome;
     }
     if (!run.started) {
-        report_concordia_cost_one_shot({"discutere", "claude", command, model, env::cwd(), prompt, "error", -1,
+        report_concordia_cost_one_shot({"discutere", "claude", command, model, env::cwd(), log_prompt, "error", -1,
                                         time::steady_ms() - started, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
                                         Json{{"error", run.start_error}}});
-        return LLMResult::failure("claude cli spawn failed: " + run.start_error);
+        outcome.result = LLMResult::failure("claude cli spawn failed: " + run.start_error);
+        return outcome;
     }
     if (run.timed_out) {
-        report_concordia_cost_one_shot({"discutere", "claude", command, model, env::cwd(), prompt, "timeout", -1,
+        report_concordia_cost_one_shot({"discutere", "claude", command, model, env::cwd(), log_prompt, "timeout", -1,
                                         time::steady_ms() - started, std::nullopt, std::nullopt, std::nullopt, std::nullopt,
                                         std::nullopt});
-        return LLMResult::failure("claude cli timeout (" + std::to_string(timeout_ms) + " ms)");
+        outcome.result = LLMResult::failure("claude cli timeout (" + std::to_string(timeout_ms) + " ms)");
+        outcome.timedOut = true;
+        return outcome;
     }
     LLMResult result;
     if (run.output_exceeded) {
@@ -172,11 +197,12 @@ LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
     } else {
         const std::string raw = str::trim(run.out);
         result = raw.empty() ? LLMResult::failure("claude cli empty output") : parse_claude_cli_result(raw, max_output_bytes_);
+        if (result.ok) outcome.sessionId = parse_claude_cli_session_id(raw, max_output_bytes_);
     }
     LlmLogArgs log_args;
     log_args.backend = "claude-cli";
     log_args.model = model.value_or("(default)");
-    log_args.prompt = prompt;
+    log_args.prompt = log_prompt;
     log_args.ok = result.ok;
     if (result.ok && result.usage) {
         log_args.input_tokens = result.usage->input_tokens;
@@ -188,7 +214,7 @@ LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
         log_args.error = result.error;
     }
     log_llm(log_args);
-    ConcordiaCostOneShot cost{"discutere", "claude", command, model, env::cwd(), prompt, result.ok ? "ok" : "error",
+    ConcordiaCostOneShot cost{"discutere", "claude", command, model, env::cwd(), log_prompt, result.ok ? "ok" : "error",
                               run.exit_code, time::steady_ms() - started, std::nullopt, std::nullopt, std::nullopt,
                               std::nullopt, std::nullopt};
     if (result.ok && result.usage) {
@@ -204,7 +230,45 @@ LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
         cost.metadata = Json{{"error", result.error}, {"stderr", str::js_slice(run.err, 0, 1000)}};
     }
     report_concordia_cost_one_shot(std::move(cost));
-    return result;
+    outcome.result = std::move(result);
+    return outcome;
+}
+
+LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
+    const long long timeout_ms = args.timeoutMs.value_or(default_timeout_ms_);
+    const std::optional<std::string> model = args.model ? args.model : default_model_;
+    const std::string prompt = compose_prompt(args.system, args.prompt);
+    if (model && !model->empty()) {
+        if (auto err = validate_model_spec(parse_model_spec(model), ModelProvider::claude))
+            return LLMResult::failure("claude cli: " + *err);
+    }
+    const bool isolated = isolate_.value_or(isolation_defaults().isolate);
+    std::string home;
+    if (isolated) {
+        home = isolated_home_.value_or(isolation_defaults().home.empty() ? default_claude_cli_home() : isolation_defaults().home);
+        fs::ensure_dir(home);
+    }
+    const auto cli_args = claude_cli_args(model, args.conversationOnly, isolated);
+
+    // 共有文脈は隔離起動のときだけ親セッションに置く (隔離しないと CLAUDE.md などが前置きに乗り、親の意味が薄い)。
+    const std::string& shared = args.sharedContext ? *args.sharedContext : std::string();
+    if (isolated && !shared.empty() && shared.size() < args.prompt.size() && args.prompt.compare(0, shared.size(), shared) == 0) {
+        const std::string key = claude_parent_key(model, args.system, shared, args.conversationOnly);
+        auto parent = parents_->get_or_create(key, [&]() -> std::optional<std::string> {
+            const std::string parent_prompt = claude_parent_prompt(args.system, shared);
+            auto made = run_once(cli_args, parent_prompt, parent_prompt, model, timeout_ms, isolated, home);
+            return made.result.ok ? made.sessionId : std::nullopt;
+        });
+        if (parent) {
+            auto forked = run_once(claude_fork_args(cli_args, *parent), args.prompt.substr(shared.size()), prompt, model, timeout_ms,
+                                   isolated, home);
+            if (forked.result.ok || forked.timedOut) return forked.result;
+            // 親の記録が消えた・枝分かれを受け付けないなど。親を忘れて全文で送り直す。
+            log::warn("claude cli: 親セッションからの枝分かれに失敗、全文で送り直す: " + str::js_slice(forked.result.error, 0, 120));
+            parents_->evict(key);
+        }
+    }
+    return run_once(cli_args, prompt, prompt, model, timeout_ms, isolated, home).result;
 }
 
 std::string claude_cli_exit_error(int exit_code, const std::string& err, const std::string& out) {

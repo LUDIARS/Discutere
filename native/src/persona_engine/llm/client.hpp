@@ -21,6 +21,12 @@ struct LLMInvokeArgs {
     /** 外部の会話にエージェントの道具や常駐ワーカーの権限を与えない。 */
     bool conversationOnly = false;
     std::string prompt;
+    /**
+     * prompt の先頭のうち、同じ議論・論点の呼び出しで毎回同じ部分 (前提ルール・論点・声)。prompt はこれを含む全文のまま。
+     * claude -p はこれを親セッションに一度読ませ、発言は親から枝分かれして残りだけ送る (spec/feature/claude-context-fork.md)。
+     * ほかのクライアントは使わない (prompt の全文を送る)。prompt の先頭と一致しなければ無視される。
+     */
+    std::optional<std::string> sharedContext;
     std::optional<std::string> system;
     std::optional<std::string> model;
     std::optional<int> maxTokens;

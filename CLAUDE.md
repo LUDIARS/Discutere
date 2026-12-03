@@ -386,6 +386,10 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   user / project 設定を読まない)。Discutere の cwd で起動すると CLAUDE.md・ツール定義が毎回約 5 万トークン乗り、キャッシュも
   当たらなかった (判定 1 回 $0.14 → 隔離で $0.01)。指示文は変わらない部分を先に並べる (前提ルール → 論点と声 → 両陣営の要約 →
   発言者 → 応酬)。折衷ゲートは通常の判定モデル、批准は最終判定モデル。定立の `answer` の申告が立場と合えば向きの判定を省く。
+- **親セッションと枝分かれ (2026-12-03, `spec/feature/claude-context-fork.md`)**: 1 回ずつの `claude -p` では議論の共通部分が
+  キャッシュに当たっていなかった (実測)。定立・応酬は `LLMInvokeArgs.sharedContext` (前提ルール → 論点 → 声、
+  `issue_context_prefix`) を親セッションに一度読ませ、発言は `--resume <親> --fork-session --no-session-persistence` で
+  残りだけ送る (隔離起動のときだけ)。発言 1 回の書き込みは約 5.4 千 → 1〜2.3 千トークン。親が作れない・枝が失敗したら全文で送る。
 - **論述パターン (2026-11-23, `spec/plan/2026-11-23-argument-patterns.md`)**: 議論者 (進行役・代理以外) に人生脚本パターン
   (`until` / `after` / `never` / `always` / `almost` / `open_ended`、Histrio 由来) と論じ方の好み (演繹 / 帰納 / アブダクション) を
   1 つずつ持たせ、あえて不完全な人間として論じさせる。癖は言い過ぎ・前例への固執・保留など「何をどれだけ強く言うか」に出し、

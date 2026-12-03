@@ -2,6 +2,7 @@
 
 #include "base/strings.hpp"
 #include "flow/dialectic/argument_pattern.hpp"
+#include "flow/dialectic/issue_context.hpp"
 #include "flow/dialectic/persona_profile.hpp"
 #include "flow/proxy/prompt.hpp"
 
@@ -24,7 +25,6 @@ Json to_json(const GeneratedPosition& p) {
 std::string build_position_prompt(const BuildPositionPromptArgs& args) {
     const auto& persona = args.persona;
     const auto& issue = args.issue;
-    const std::string voices = (args.voicesBlock && !args.voicesBlock->empty()) ? *args.voicesBlock + "\n\n" : "";
     const std::string stance_ja = args.stance == "pro" ? "賛成" : "反対";
     const std::string seed = (persona.coreClaims && !persona.coreClaims->empty())
                                  ? "あなたの核となる主張 (これを種に組み立てる): " + str::join(*persona.coreClaims, " / ") + "\n"
@@ -33,8 +33,7 @@ std::string build_position_prompt(const BuildPositionPromptArgs& args) {
     std::string habits;
     for (const auto& l : argument_pattern_lines(persona, ArgumentPhase::position, false, argument_pattern_catalog())) habits += l + "\n";
     // 並びは変わらない部分を先に (前提ルール → 論点と声 → 発言者)。同じ論点の定立 2 本で先頭がキャッシュに当たる。
-    return premise_rules_text() + "\n\n# 論点 " + std::to_string(issue.ordinal) + "\n" + issue.title + "\n\n" + voices +
-           "# あなた\nあなたは議論ペルソナ「" + persona.name + "」。" + "特徴: " + str::join(persona.traits, " / ") +
+    return issue_context_prefix(issue, args.voicesBlock) + "# あなた\nあなたは議論ペルソナ「" + persona.name + "」。" + "特徴: " + str::join(persona.traits, " / ") +
            " / 話し方: " + persona.speechStyle + "\n" +
            ((persona.valueAxis && !persona.valueAxis->empty()) ? "あなたが重視する価値: " + *persona.valueAxis + "\n" : "") +
            (profile.empty() ? std::string() : profile + "\n") + habits + seed +
@@ -132,6 +131,7 @@ GeneratedPosition generate_position(persona_engine::LLMClient& llm, const Genera
     persona_engine::LLMInvokeArgs call;
     call.system = args.paperSystem;
     call.prompt = build_position_prompt({persona, stance, issue, args.voicesBlock, args.feedback});
+    call.sharedContext = issue_context_prefix(issue, args.voicesBlock);
     if (args.model && !args.model->empty()) call.model = *args.model;
     const auto result = llm.invoke(call);
 

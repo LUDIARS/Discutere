@@ -2,6 +2,7 @@
 
 #include "base/strings.hpp"
 #include "flow/dialectic/argument_pattern.hpp"
+#include "flow/dialectic/issue_context.hpp"
 #include "flow/dialectic/persona_profile.hpp"
 #include "flow/dialectic/toulmin.hpp"
 #include "flow/dialectic/turn_prompt.hpp"
@@ -60,14 +61,8 @@ std::string build_exchange_prompt(const ExchangePromptArgs& args) {
 
     // 並びは変わらない部分を先に (前提ルール → 論点と声 → 両陣営の要約 → 発言者 → 応酬)。同じ議論の中では先頭が毎回同じに
     // なり、ペーパー (system) からここまでがキャッシュに当たり続ける (トークンコスト最適化「キャッシュを残す」)。
-    std::vector<std::string> lines{premise_rules_text(), ""};
-    lines.push_back("# 論点 " + std::to_string(args.issue.ordinal));
-    lines.push_back(args.issue.title);
-    lines.emplace_back("");
-    if (args.voicesBlock && !args.voicesBlock->empty()) {
-        lines.push_back(*args.voicesBlock);
-        lines.emplace_back("");
-    }
+    // 前提ルール → 論点と声 は issue_context_prefix (claude -p は親セッションに置き、ここから後ろだけを送る)。
+    std::vector<std::string> lines;
     lines.emplace_back("# 両陣営の主張と論拠 (要約。応答する論拠だけ詳しく)");
     lines.push_back(position_block.empty() ? "(Position なし)" : position_block);
     lines.emplace_back("");
@@ -112,7 +107,7 @@ std::string build_exchange_prompt(const ExchangePromptArgs& args) {
     lines.push_back(std::string("根拠にする声は、プレイヤーの声の中から複数を照らし合わせて選ぶ。続けている人の声だけで全体を語らず、") +
                     "やめた人・不満のある人の声があればそれも検討する。声が足りなければ、何の材料が足りないかを言う。");
     lines.emplace_back("text は実在の人間の雑談のような自然な口語で書く (ラベル・箇条書き禁止)。");
-    return str::join(lines, "\n");
+    return issue_context_prefix(args.issue, args.voicesBlock) + str::join(lines, "\n");
 }
 
 Json to_json(const ParsedExchangeTurn& t) {

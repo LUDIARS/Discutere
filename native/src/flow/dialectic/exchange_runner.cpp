@@ -5,6 +5,7 @@
 
 #include "flow/dialectic/drilldown.hpp"
 #include "flow/dialectic/exchange_prompt.hpp"
+#include "flow/dialectic/issue_context.hpp"
 #include "flow/dialectic/ground_state.hpp"
 #include "flow/dialectic/rule_check.hpp"
 #include "flow/dialectic/scheduler.hpp"
@@ -208,6 +209,7 @@ ExchangeEnd run_ground_exchange(const GroundExchangeArgs& args) {
             persona_engine::LLMInvokeArgs ia;
             ia.system = args.paperSystem;
             ia.prompt = build_exchange_prompt(pa);
+            ia.sharedContext = issue_context_prefix(pa.issue, pa.voicesBlock);
             ia.model = persona.model;
             const auto turn_llm = args.turnLlm(persona, turn);
             const auto result = turn_llm->invoke(ia);
