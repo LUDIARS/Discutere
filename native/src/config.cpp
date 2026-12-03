@@ -526,6 +526,7 @@ DiscutereConfig load_config(const LoadOptions& options) {
     dc.guildIds = L::merge_guild_ids(L::parse_string_list(e("DISCUTERE_DISCORD_GUILD_IDS"), x.f({"discord", "guildIds"})),
                                      L::pick_opt(e("DISCUTERE_DISCORD_GUILD_ID"), x.f({"discord", "guildId"})));
     dc.adminIds = L::parse_string_list(e("DISCUTERE_DISCORD_ADMIN_IDS"), x.f({"discord", "adminIds"}));
+    dc.requesterIds = L::parse_string_list(e("DISCUTERE_DISCORD_REQUESTER_IDS"), x.f({"discord", "requesterIds"}));
     dc.discussionChannelIds =
         L::parse_string_list(e("DISCUTERE_DISCORD_DISCUSSION_CHANNELS"), x.f({"discord", "discussionChannelIds"}));
     dc.crawlChannelIds = L::parse_string_list(e("DISCUTERE_DISCORD_CRAWL_CHANNELS"), x.f({"discord", "crawlChannelIds"}));
@@ -558,6 +559,7 @@ DiscutereConfig load_config(const LoadOptions& options) {
     c.slack.botToken = L::pick_opt(e("DISCUTERE_SLACK_BOT_TOKEN"), x.f({"slack", "botToken"})).value_or("");
     c.slack.channelIds = L::parse_string_list(e("DISCUTERE_SLACK_CHANNEL_IDS"), x.f({"slack", "channelIds"}));
     c.slack.adminIds = L::parse_string_list(e("DISCUTERE_SLACK_ADMIN_IDS"), x.f({"slack", "adminIds"}));
+    c.slack.requesterIds = L::parse_string_list(e("DISCUTERE_SLACK_REQUESTER_IDS"), x.f({"slack", "requesterIds"}));
 
     auto& bk = c.backup;
     bk.enabled = L::pick_bool(e("DISCUTERE_BACKUP_ENABLED"), x.f({"backup", "enabled"}), false);
@@ -796,6 +798,7 @@ Json to_json(const DiscutereConfig& c) {
     put_opt(dc, "applicationId", c.discord.applicationId);
     dc["guildIds"] = strings(c.discord.guildIds);
     dc["adminIds"] = strings(c.discord.adminIds);
+    dc["requesterIds"] = strings(c.discord.requesterIds);
     dc["discussionChannelIds"] = strings(c.discord.discussionChannelIds);
     dc["crawlChannelIds"] = strings(c.discord.crawlChannelIds);
     dc["forum"] = Json{{"enabled", c.discord.forum.enabled},
@@ -815,7 +818,8 @@ Json to_json(const DiscutereConfig& c) {
                       {"appToken", c.slack.appToken},
                       {"botToken", c.slack.botToken},
                       {"channelIds", strings(c.slack.channelIds)},
-                      {"adminIds", strings(c.slack.adminIds)}};
+                      {"adminIds", strings(c.slack.adminIds)},
+                      {"requesterIds", strings(c.slack.requesterIds)}};
 
     Json bk = Json::object();
     bk["enabled"] = c.backup.enabled;

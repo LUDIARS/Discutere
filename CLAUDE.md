@@ -33,6 +33,10 @@ Discutere は **半ローカルツール(Discord ギルド内限定の議論 Cha
 
 - **bot token の漏洩 / 平文ログ出力** — token は config/env のみ、ログに出さない。
 - **admin-id allowlist 未設定時の挙動** — 未設定なら admin コマンドは全 deny(安全 default)。
+- **議論の依頼主は本人だけ (2026-12-03, `spec/feature/requester-owner-only.md`)** — Discord の投稿・リアクション・操作・
+  スレッド作成と Slack の投稿・選択は、`discord.requesterIds` / `slack.requesterIds` (env `DISCUTERE_DISCORD_REQUESTER_IDS` /
+  `DISCUTERE_SLACK_REQUESTER_IDS`、空なら各 adminIds、どちらも空なら全員拒否) にある人のものだけ受け取り、ほかは黙って捨てる
+  (`ForumEventGate` / `slack_router`)。Web UI (loopback) は対象外。
 - `JWT_SECRET` 等の dev default を本番で使わない startup guard。
 
 → つまり「Cernere を使わない」こと自体は OK、「Discord 側の認証境界が穴だらけ」は NG。

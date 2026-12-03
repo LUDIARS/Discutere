@@ -265,6 +265,8 @@ struct DiscutereConfig {
         std::vector<std::string> guildIds;
         /** admin slash の認可 allowlist。空なら全 deny (安全 default) */
         std::vector<std::string> adminIds;
+        /** 議論を依頼できる人 (spec/feature/requester-owner-only.md)。空なら adminIds、どちらも空なら全員拒否。 */
+        std::vector<std::string> requesterIds;
         std::vector<std::string> discussionChannelIds;
         std::vector<std::string> crawlChannelIds;
         struct Forum {
@@ -289,6 +291,8 @@ struct DiscutereConfig {
         std::string botToken;
         std::vector<std::string> channelIds;
         std::vector<std::string> adminIds;
+        /** 議論を依頼できる人。空なら adminIds、どちらも空なら全員拒否。 */
+        std::vector<std::string> requesterIds;
     } slack;
     struct {
         bool enabled = false;

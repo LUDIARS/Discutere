@@ -27,6 +27,10 @@ void assert_startup_health(const config::DiscutereConfig& config, const StartupW
         warn("[startup-guard] discord.adminIds が空です。admin slash コマンドは全 deny になります "
              "(DISCUTERE_DISCORD_ADMIN_IDS)");
     }
+    if (config.discord.requesterIds.empty() && config.discord.adminIds.empty()) {
+        warn("[startup-guard] discord.requesterIds と adminIds が空です。議論の依頼は全員拒否になります "
+             "(DISCUTERE_DISCORD_REQUESTER_IDS、spec/feature/requester-owner-only.md)");
+    }
     if (config.llm.backend == "mock") warn("[startup-guard] production で llm.backend=mock です。実 LLM 応答は返りません");
 }
 

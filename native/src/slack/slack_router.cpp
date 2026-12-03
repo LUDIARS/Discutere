@@ -76,6 +76,11 @@ std::optional<std::string> str_of(const Json& obj, const char* key) {
     return it->get<std::string>();
 }
 
+/** 依頼主の判定。requester が無ければ通す。user id は判定にだけ使い、保存しない。 */
+bool requested_by_owner(const std::shared_ptr<RouterState>& st, const std::optional<std::string>& user_id) {
+    return !st->cfg.requester || st->cfg.requester->allows(user_id);
+}
+
 void launch(const std::shared_ptr<RouterState>& st, StartSlackFlowInput input) {
     const std::string thread_ts = input.threadTs;
     auto task = [st, input = std::move(input)]() { start_slack_flow(input, st->cfg.deps, st->cfg.hooks); };
@@ -88,6 +93,7 @@ void on_event(const std::shared_ptr<RouterState>& st, const Json& event) {
     if (event.contains("bot_id") && json_truthy(event["bot_id"])) return;  // bot 自身の投稿は無視
     const auto channel = str_of(event, "channel");
     if (!channel || !st->channels.count(*channel)) return;  // 設定チャンネル外は無視
+    if (!requested_by_owner(st, str_of(event, "user"))) return;  // 依頼主以外の投稿は議論に取り込まない
 
     const auto ts = str_of(event, "ts");
     const auto thread_ts = str_of(event, "thread_ts");
@@ -132,6 +138,9 @@ void on_interactive(const std::shared_ptr<RouterState>& st, const Json& payload)
         if (!thread_ts) thread_ts = str_of(payload["message"], "ts");
     }
     if (!channel || channel->empty() || !thread_ts || thread_ts->empty()) return;
+    std::optional<std::string> user_id;
+    if (payload.contains("user")) user_id = str_of(payload["user"], "id");
+    if (!requested_by_owner(st, user_id)) return;  // 依頼主以外の選択では起動しない
 
     // ── 議論タイプ選択 ──
     if (*action_id == SLACK_FLOW_PICK_ACTION) {

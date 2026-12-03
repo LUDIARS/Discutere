@@ -163,4 +163,43 @@ TEST_CASE("forum event gate: 未解決の親は fetch・失敗は拒否・ハン
     CHECK_EQ(handled, 1);
 }
 
+TEST_CASE("依頼主以外の投稿・リアクション・操作・スレッドは取り込まない (requester-owner-only)") {
+    int callbacks = 0;
+    ManagedForumIds forums{{"guild-a", "di-a"}};
+    auto gate = bind_managed_forum_events([&] { return forums; },
+                                          [](const std::string&) -> std::optional<ForumChannelRef> { return std::nullopt; },
+                                          ForumEventHandlers{[&](const ForumMessageEvent&) { ++callbacks; },
+                                                             [&](const ForumReactionEvent&) { ++callbacks; },
+                                                             [&](const ForumInteractionEvent&) { ++callbacks; },
+                                                             [&](const ForumThreadEvent&, bool) { ++callbacks; }},
+                                          di::middleware::RequesterPolicy({"owner"}));
+    auto emit_as = [&](const std::string& who) {
+        auto m = message_fixture();
+        m.raw = Json{{"author", Json{{"id", who}}}};
+        gate.on_message_create(m);
+        ForumReactionEvent r{message_fixture(), false, Json{{"user_id", who}}};
+        gate.on_reaction_add(r);
+        ForumInteractionEvent i;
+        i.guild_id = "guild-a";
+        i.channel_id = "post";
+        i.channel = channel_fixture();
+        i.raw = Json{{"member", Json{{"user", Json{{"id", who}}}}}};
+        gate.on_interaction_create(i);
+        ForumInteractionEvent dm = i;
+        dm.raw = Json{{"user", Json{{"id", who}}}};
+        gate.on_interaction_create(dm);
+        gate.on_thread_create({channel_fixture(), true, Json{{"owner_id", who}}});
+    };
+    emit_as("stranger");
+    CHECK_EQ(callbacks, 0);
+    // 送り主の id が無い (読めない) 受信も通さない。
+    gate.on_message_create(message_fixture());
+    gate.on_thread_create({channel_fixture(), true, Json::object()});
+    CHECK_EQ(callbacks, 0);
+    emit_as("owner");
+    CHECK_EQ(callbacks, 5);
+    CHECK(!message_actor_id(Json{{"author", Json{{"id", ""}}}}));
+    CHECK_EQ(*interaction_actor_id(Json{{"user", Json{{"id", "u"}}}}), std::string("u"));
+}
+
 DI_TEST_MAIN()

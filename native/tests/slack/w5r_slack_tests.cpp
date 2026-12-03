@@ -284,4 +284,37 @@ TEST_CASE("router: 保留表は上限で古いものから捨てる / 満杯な�
     CHECK_EQ(launched.load(), 1);  // 積もうとしたが満杯 → 起動しない
 }
 
+TEST_CASE("router: 依頼主以外の投稿・選択では議論を起こさない (requester-owner-only)") {
+    reset_slack_live_for_test();
+    FakeSlack slack;
+    SlackRouterConfig cfg;
+    cfg.channelIds = {"C1"};
+    cfg.requester = di::middleware::RequesterPolicy({"U-owner"});
+    cfg.deps = make_deps(slack);
+    cfg.submit = [](std::function<void()> fn) {
+        fn();
+        return true;
+    };
+    auto router = create_slack_router(cfg);
+    auto from = [](Json j, const std::string& user) {
+        j["user"] = user;
+        return j;
+    };
+    router.onEvent(from(message("C1", "200.0", "テーマ"), "U-other"));
+    router.onEvent(message("C1", "201.0", "user なし"));
+    CHECK(slack.take_posts().empty());
+    router.onEvent(from(message("C1", "202.0", "テーマ"), "U-owner"));
+    CHECK_EQ(slack.take_posts().size(), std::size_t{1});
+    auto pick = action(SLACK_FLOW_PICK_ACTION, "議論", "C1", "202.0");
+    router.onInteractive(from(pick, "x"));  // user が文字列 (形が違う) → 通さない
+    auto other = pick;
+    other["user"] = Json{{"id", "U-other"}};
+    router.onInteractive(other);
+    CHECK(slack.take_posts().empty());
+    auto owner = pick;
+    owner["user"] = Json{{"id", "U-owner"}};
+    router.onInteractive(owner);
+    CHECK_EQ(slack.take_posts().size(), std::size_t{1});
+}
+
 int main() { return di::test::run_all(); }

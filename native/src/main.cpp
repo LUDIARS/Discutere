@@ -91,6 +91,7 @@
 #include "lib/sentiment_core/cascade.hpp"
 #include "ludus/economy_analyzer.hpp"
 #include "middleware/auth.hpp"
+#include "middleware/requester_policy.hpp"
 #include "observability/console_capture.hpp"
 #include "persona_engine/facilitator/facilitator.hpp"
 #include "persona_engine/index.hpp"
@@ -869,6 +870,7 @@ int run_server() {
     gd.guildIds = config.discord.guildIds;
     gd.router.workspaceId = config.workspace;
     gd.router.adminIds = config.discord.adminIds;
+    gd.requester = middleware::resolve_requester_policy(config.discord.requesterIds, config.discord.adminIds);
     gd.router.discussionChannelIds = config.discord.discussionChannelIds;
     // データクロール用チャンネル: 貼られた URL から外部議論データを取り込む。
     gd.crawlChannelIds = config.discord.crawlChannelIds;
@@ -1006,6 +1008,7 @@ int run_server() {
         flow_engine_llm) {
         slack::SlackRouterConfig sc;
         sc.channelIds = config.slack.channelIds;
+        sc.requester = middleware::resolve_requester_policy(config.slack.requesterIds, config.slack.adminIds);
         sc.deps.botToken = config.slack.botToken;
         sc.deps.llm = flow_engine_llm;
         sc.deps.openCore = open_core;

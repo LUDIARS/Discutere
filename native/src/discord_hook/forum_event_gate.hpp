@@ -10,6 +10,8 @@
 //   - component の customId が別スレッドを指していたら (同じフォーラム内でも) 捨てる
 //   - ThreadCreate は newlyCreated のときだけ
 //   - ハンドラの例外は warn して握りつぶす (内容はログに出さない)
+//   - 依頼主の判定 (spec/feature/requester-owner-only.md) を渡したときは、操作した人が依頼主でなければ捨てる
+//     (投稿 author.id / リアクション user_id / 操作 member.user.id か user.id / 新規ポスト owner_id)
 // discord.js の Client.on の代わりに、Gateway 担当がイベントを ForumEventGate の on_* に渡す。
 // ManagedForumIds は Ready 後に解決されるので、照合のたびに provider から現在の値を読む。
 #include <functional>
@@ -18,6 +20,7 @@
 
 #include "base/json.hpp"
 #include "discord_hook/managed_forum_scope.hpp"
+#include "middleware/requester_policy.hpp"
 
 namespace di::discord_hook {
 
@@ -67,9 +70,17 @@ struct ForumEventHandlers {
 
 using ManagedForumIdsProvider = std::function<ManagedForumIds()>;
 
+/** 各イベントの操作者 (依頼主として照合する ID)。payload に無ければ nullopt。 */
+std::optional<std::string> message_actor_id(const Json& raw);
+std::optional<std::string> reaction_actor_id(const Json& raw);
+std::optional<std::string> interaction_actor_id(const Json& raw);
+std::optional<std::string> thread_actor_id(const Json& raw);
+
 class ForumEventGate {
 public:
-    ForumEventGate(ManagedForumIdsProvider forums, FetchForumChannel fetch_channel, ForumEventHandlers handlers);
+    /** requester が nullopt なら依頼主を判定しない (本番の Gateway は必ず渡す)。 */
+    ForumEventGate(ManagedForumIdsProvider forums, FetchForumChannel fetch_channel, ForumEventHandlers handlers,
+                   std::optional<middleware::RequesterPolicy> requester = std::nullopt);
 
     /** それぞれハンドラへ渡したら true (境界で捨てた・ハンドラが例外を出したら false)。 */
     bool on_message_create(const ForumMessageEvent& message) const;
@@ -79,12 +90,15 @@ public:
 
 private:
     bool managed(const ForumLocation& location) const;
+    bool requested_by_owner(const std::optional<std::string>& actor_id) const;
     ManagedForumIdsProvider forums_;
     FetchForumChannel fetch_channel_;
     ForumEventHandlers handlers_;
+    std::optional<middleware::RequesterPolicy> requester_;
 };
 
 /** The production gateway and fixtures bind the same guarded event listeners. */
-ForumEventGate bind_managed_forum_events(ManagedForumIdsProvider forums, FetchForumChannel fetch_channel, ForumEventHandlers handlers);
+ForumEventGate bind_managed_forum_events(ManagedForumIdsProvider forums, FetchForumChannel fetch_channel, ForumEventHandlers handlers,
+                                         std::optional<middleware::RequesterPolicy> requester = std::nullopt);
 
 } // namespace di::discord_hook

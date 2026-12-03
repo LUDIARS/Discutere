@@ -41,6 +41,7 @@
 #include "flow/discord_live.hpp"
 #include "mechanics_check/tool.hpp"
 #include "level_check/tool.hpp"
+#include "middleware/requester_policy.hpp"
 
 namespace di::discord_hook {
 
@@ -85,6 +86,8 @@ using DebateConfig = decltype(config::DiscutereConfig::discussion);
 struct DiscordGatewayDeps {
     /** TS の `extends CommandRouterDeps` (workspaceId / adminIds / discussionChannelIds / ...)。 */
     CommandRouterDeps router;
+    /** 議論の依頼主の判定 (spec/feature/requester-owner-only.md)。nullopt なら判定しない。main は設定から必ず渡す。 */
+    std::optional<middleware::RequesterPolicy> requester;
     /** Gateway 接続用 bot token。空なら起動しない。ログに出さない。 */
     std::string botToken;
     /** slash command 登録用 application id (未設定なら READY の application.id / user.id)。 */

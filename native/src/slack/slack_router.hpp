@@ -14,7 +14,10 @@
 #include <string>
 #include <vector>
 
+#include <optional>
+
 #include "base/json.hpp"
+#include "middleware/requester_policy.hpp"
 #include "slack/slack_live.hpp"
 
 namespace di::slack {
@@ -25,6 +28,11 @@ inline constexpr std::size_t kMaxPendingThreads = 1000;
 struct SlackRouterConfig {
     /** 議論を起こす Slack channel id。これ以外のチャンネルは無視。 */
     std::vector<std::string> channelIds;
+    /**
+     * 議論を依頼できる人 (spec/feature/requester-owner-only.md)。投稿者 (event.user) と選択した人 (payload.user.id) が
+     * これに無ければ黙って捨てる。nullopt なら判定しない (テスト用。main は設定から必ず渡す)。
+     */
+    std::optional<middleware::RequesterPolicy> requester;
     SlackFlowDeps deps;
     SlackFlowHooks hooks;
     /**

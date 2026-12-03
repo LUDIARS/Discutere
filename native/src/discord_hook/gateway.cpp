@@ -166,7 +166,7 @@ std::unique_ptr<DiscordGateway> start_discord_gateway(DiscordGatewayDeps deps) {
     handlers.interactionCreate = [raw](const ForumInteractionEvent& i) { raw->handle_interaction(i); };
     if (impl->flow_live_enabled)
         handlers.threadCreate = [raw](const ForumThreadEvent& t, bool) { raw->on_forum_thread_create(t.raw); };
-    impl->gate.emplace(bind_managed_forum_events([raw] { return raw->forums(); }, raw->fetcher(), std::move(handlers)));
+    impl->gate.emplace(bind_managed_forum_events([raw] { return raw->forums(); }, raw->fetcher(), std::move(handlers), d.requester));
 
     if (d.connect) {
         GatewayClientOptions go = d.gatewayOptions;
