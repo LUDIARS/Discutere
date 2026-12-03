@@ -88,6 +88,8 @@ struct GroundExchangeArgs {
     const std::map<std::string, int>* speakCounts = nullptr;
     std::string paperSystem;
     std::string voicesBlock;
+    /** これまでの論点の結論 (render_prior_issues_block、flow.dialectic.priorIssues)。 */
+    std::optional<std::string> priorIssuesBlock;
     /** 応答ターン上限 (flow.dialectic.exchangeTurns)。 */
     int turnCap = 0;
     /** 形の崩れた応答を 1 回だけ言い直させる (flow.dialectic.drillDown)。 */

@@ -91,6 +91,8 @@ struct DiscutereConfig {
             bool drillDown = true;
             /** 議論者に論述パターン (人生脚本の癖・論じ方の好み) を持たせる (既定 true、spec/plan/2026-11-23-argument-patterns.md)。 */
             bool argumentPatterns = true;
+            /** 終わった論点の結論を後の論点の定立・応酬に渡す (既定 true、spec/feature/claude-context-fork.md §4)。 */
+            bool priorIssues = true;
         } dialectic;
         std::string personaSetupModel;
         std::vector<std::string> tags;

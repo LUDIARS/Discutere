@@ -33,7 +33,7 @@ std::string build_position_prompt(const BuildPositionPromptArgs& args) {
     std::string habits;
     for (const auto& l : argument_pattern_lines(persona, ArgumentPhase::position, false, argument_pattern_catalog())) habits += l + "\n";
     // 並びは変わらない部分を先に (前提ルール → 論点と声 → 発言者)。同じ論点の定立 2 本で先頭がキャッシュに当たる。
-    return issue_context_prefix(issue, args.voicesBlock) + "# あなた\nあなたは議論ペルソナ「" + persona.name + "」。" + "特徴: " + str::join(persona.traits, " / ") +
+    return issue_context_prefix(issue, args.voicesBlock, args.priorIssuesBlock) + "# あなた\nあなたは議論ペルソナ「" + persona.name + "」。" + "特徴: " + str::join(persona.traits, " / ") +
            " / 話し方: " + persona.speechStyle + "\n" +
            ((persona.valueAxis && !persona.valueAxis->empty()) ? "あなたが重視する価値: " + *persona.valueAxis + "\n" : "") +
            (profile.empty() ? std::string() : profile + "\n") + habits + seed +
@@ -130,8 +130,8 @@ GeneratedPosition generate_position(persona_engine::LLMClient& llm, const Genera
     const auto& stance = args.stance;
     persona_engine::LLMInvokeArgs call;
     call.system = args.paperSystem;
-    call.prompt = build_position_prompt({persona, stance, issue, args.voicesBlock, args.feedback});
-    call.sharedContext = issue_context_prefix(issue, args.voicesBlock);
+    call.prompt = build_position_prompt({persona, stance, issue, args.voicesBlock, args.feedback, args.priorIssuesBlock});
+    call.sharedContext = issue_context_prefix(issue, args.voicesBlock, args.priorIssuesBlock);
     if (args.model && !args.model->empty()) call.model = *args.model;
     const auto result = llm.invoke(call);
 

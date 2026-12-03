@@ -107,7 +107,7 @@ std::string build_exchange_prompt(const ExchangePromptArgs& args) {
     lines.push_back(std::string("根拠にする声は、プレイヤーの声の中から複数を照らし合わせて選ぶ。続けている人の声だけで全体を語らず、") +
                     "やめた人・不満のある人の声があればそれも検討する。声が足りなければ、何の材料が足りないかを言う。");
     lines.emplace_back("text は実在の人間の雑談のような自然な口語で書く (ラベル・箇条書き禁止)。");
-    return issue_context_prefix(args.issue, args.voicesBlock) + str::join(lines, "\n");
+    return issue_context_prefix(args.issue, args.voicesBlock, args.priorIssuesBlock) + str::join(lines, "\n");
 }
 
 Json to_json(const ParsedExchangeTurn& t) {

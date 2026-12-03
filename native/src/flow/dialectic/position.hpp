@@ -38,6 +38,8 @@ struct BuildPositionPromptArgs {
     IssueRecord issue;
     std::optional<std::string> voicesBlock;
     std::optional<std::string> feedback;
+    /** これまでの論点の結論 (render_prior_issues_block)。 */
+    std::optional<std::string> priorIssuesBlock;
 };
 std::string build_position_prompt(const BuildPositionPromptArgs& args);
 
@@ -54,6 +56,8 @@ struct GeneratePositionArgs {
     std::string paperSystem;
     std::optional<std::string> voicesBlock;
     std::optional<std::string> feedback;
+    /** これまでの論点の結論 (render_prior_issues_block、flow.dialectic.priorIssues)。 */
+    std::optional<std::string> priorIssuesBlock;
     std::optional<std::string> model;
     WarnFn warn;
 };

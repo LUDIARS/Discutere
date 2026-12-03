@@ -308,6 +308,8 @@ DiscutereConfig load_config(const LoadOptions& options) {
         L::pick_bool(e("DISCUTERE_FLOW_DIALECTIC_DRILL_DOWN"), x.f({"flow", "dialectic", "drillDown"}), true);
     fl.dialectic.argumentPatterns = L::pick_bool(e("DISCUTERE_FLOW_DIALECTIC_ARGUMENT_PATTERNS"),
                                                  x.f({"flow", "dialectic", "argumentPatterns"}), true);
+    fl.dialectic.priorIssues =
+        L::pick_bool(e("DISCUTERE_FLOW_DIALECTIC_PRIOR_ISSUES"), x.f({"flow", "dialectic", "priorIssues"}), true);
     fl.dialectic.finalJudgeModel =
         L::pick(e("DISCUTERE_FLOW_DIALECTIC_FINAL_JUDGE_MODEL"), x.f({"flow", "dialectic", "finalJudgeModel"}), "");
     fl.personaSetupModel = L::pick(e("DISCUTERE_FLOW_PERSONA_SETUP_MODEL"), x.f({"flow", "personaSetupModel"}), "");
@@ -649,7 +651,8 @@ Json to_json(const DiscutereConfig& c) {
                           {"judgeModel", fl.dialectic.judgeModel},       {"ruleCheck", fl.dialectic.ruleCheck},
                           {"finalJudgeModel", fl.dialectic.finalJudgeModel}, {"version", fl.dialectic.version},
                           {"vote", fl.dialectic.vote},                           {"drillDown", fl.dialectic.drillDown},
-                          {"argumentPatterns", fl.dialectic.argumentPatterns}};
+                          {"argumentPatterns", fl.dialectic.argumentPatterns},
+                          {"priorIssues", fl.dialectic.priorIssues}};
     f["personaSetupModel"] = fl.personaSetupModel;
     f["tags"] = strings(fl.tags);
     f["sparringMaxTurns"] = fl.sparringMaxTurns;

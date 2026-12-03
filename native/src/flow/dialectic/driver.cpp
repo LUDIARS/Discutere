@@ -22,6 +22,7 @@
 #include "flow/dialectic/goal.hpp"
 #include "flow/dialectic/histrio_context.hpp"
 #include "flow/dialectic/issue_voices.hpp"
+#include "flow/dialectic/prior_issues.hpp"
 #include "flow/dialectic/issues.hpp"
 #include "flow/dialectic/outcome.hpp"
 #include "flow/dialectic/position.hpp"
@@ -401,6 +402,9 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
         const auto issue_voices = voice_cache.lookup({issue.title, theme}, static_cast<int>(cfg.flow.paperRichness.voices));
         const std::string voices_block = render_issue_voices(issue_voices);
         log("論点 " + rs + ": プレイヤーの声 " + std::to_string(issue_voices.size()) + " 件を議論者に渡す");
+        // 第 2 段: 終わった論点の結論 (決着から作った 1 行) を共有文脈に入れる (spec/feature/claude-context-fork.md §4)。
+        const std::optional<std::string> prior_issues_block =
+            cfg.flow.dialectic.priorIssues ? render_prior_issues_block(paper.rounds, issue.ordinal) : std::nullopt;
 
         // ── [1] 定立 (主張 → 論拠 1〜3 件を陣営交互に 1 件ずつ投げ合う) ────────────
         std::vector<PositionRecord> positions;
@@ -434,6 +438,7 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
             ga.stance = stance;
             ga.paperSystem = paper_system;
             ga.voicesBlock = voices_block;
+            ga.priorIssuesBlock = prior_issues_block;
             ga.model = persona.model;
             ga.warn = warn;
             GeneratedPosition gp = generate_position(position_llm, ga);
@@ -547,6 +552,7 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
             ea.speakCounts = &speak_counts;
             ea.paperSystem = paper_system;
             ea.voicesBlock = voices_block;
+            ea.priorIssuesBlock = prior_issues_block;
             ea.turnCap = std::max(0, static_cast<int>(cfg.flow.dialectic.exchangeTurns));
             ea.ruleCheck = cfg.flow.dialectic.ruleCheck;
             ea.drillDown = cfg.flow.dialectic.drillDown;

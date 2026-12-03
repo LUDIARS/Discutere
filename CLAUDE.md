@@ -394,6 +394,8 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   キャッシュに当たっていなかった (実測)。定立・応酬は `LLMInvokeArgs.sharedContext` (前提ルール → 論点 → 声、
   `issue_context_prefix`) を親セッションに一度読ませ、発言は `--resume <親> --fork-session --no-session-persistence` で
   残りだけ送る (隔離起動のときだけ)。発言 1 回の書き込みは約 5.4 千 → 1〜2.3 千トークン。親が作れない・枝が失敗したら全文で送る。
+  第 2 段 (論点ごと): 共有文脈の前提ルールと論点の間に「これまでの論点の結論」(決着から作った 1 行、LLM なし、2,000 字まで) を
+  入れ、後の論点は前の結論を前提に論じる (`prior_issues.hpp`、`flow.dialectic.priorIssues` 既定 true)。
 - **論述パターン (2026-11-23, `spec/plan/2026-11-23-argument-patterns.md`)**: 議論者 (進行役・代理以外) に人生脚本パターン
   (`until` / `after` / `never` / `always` / `almost` / `open_ended`、Histrio 由来) と論じ方の好み (演繹 / 帰納 / アブダクション) を
   1 つずつ持たせ、あえて不完全な人間として論じさせる。癖は言い過ぎ・前例への固執・保留など「何をどれだけ強く言うか」に出し、

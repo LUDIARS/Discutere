@@ -204,12 +204,13 @@ ExchangeEnd run_ground_exchange(const GroundExchangeArgs& args) {
             pa.personaNames = args.personaNames;
             pa.path = exchange.path(node.id);
             pa.voicesBlock = args.voicesBlock;
+            pa.priorIssuesBlock = args.priorIssuesBlock;
             pa.drillDown = drill_block;
             pa.pressed = is_pressed_in_exchange(exchange, by_side, pa.stance);
             persona_engine::LLMInvokeArgs ia;
             ia.system = args.paperSystem;
             ia.prompt = build_exchange_prompt(pa);
-            ia.sharedContext = issue_context_prefix(pa.issue, pa.voicesBlock);
+            ia.sharedContext = issue_context_prefix(pa.issue, pa.voicesBlock, pa.priorIssuesBlock);
             ia.model = persona.model;
             const auto turn_llm = args.turnLlm(persona, turn);
             const auto result = turn_llm->invoke(ia);

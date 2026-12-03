@@ -22,6 +22,8 @@ struct ExchangePromptArgs {
     /** 定立の論拠から応答対象までの経路 (根が先頭・末尾が応答対象)。 */
     std::vector<ArgumentNode> path;
     std::optional<std::string> voicesBlock;
+    /** これまでの論点の結論 (render_prior_issues_block)。 */
+    std::optional<std::string> priorIssuesBlock;
     /** 深掘りの言い直しのとき、進行役からの節 (drilldown_prompt_block)。 */
     std::optional<std::string> drillDown;
     /** この論点で発言者自身の論拠が崩れている (押されている)。論述パターンをストレス側へ切り替える。 */
