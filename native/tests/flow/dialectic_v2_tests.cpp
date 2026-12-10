@@ -266,11 +266,23 @@ TEST_CASE("v2: 結論の要約は決着表だけを入力にし、失敗して�
     CHECK(!generate_dialectic_summary(broken, sa).has_value());
     CHECK_EQ(broken.calls.size(), std::size_t{2});  // JSON 崩れは 1 回だけやり直す
     w2g::FakeLLM good(Json::array({ok(R"({"summary":"要約です"})")}));
-    CHECK_EQ(generate_dialectic_summary(good, sa).value_or(""), std::string("要約です"));
+    const auto generated = generate_dialectic_summary(good, sa);
+    CHECK(generated && generated->text == "要約です");
     const std::string body = compose_dialectic_conclusion(std::nullopt, sa.settlementTable, {"事実 A は未確認"});
     CHECK(body.find("要約は作れなかった") != std::string::npos);
     CHECK(body.find("# 論点ごとの決着") != std::string::npos);
     CHECK(body.find("事実 A は未確認") != std::string::npos);
+}
+
+TEST_CASE("決着表の問い: 有効な明細、確認不要、旧形式を区別する") {
+    const auto summary = parse_dialectic_summary(
+        R"({"summary":"要約","nextChecks":[{"kind":"実装","text":"保存は可能か？"},{"kind":"リスク","text":"負荷が増えるか？"}]})");
+    const auto empty = parse_dialectic_summary(R"({"summary":"要約","nextChecks":[]})");
+    const auto old = parse_dialectic_summary(R"({"summary":"旧要約"})");
+    CHECK(compose_dialectic_conclusion(summary, "決着", {}).ends_with(
+        "# 次に確かめること\n- [実装] 保存は可能か？\n- [リスク] 負荷が増えるか？"));
+    CHECK(compose_dialectic_conclusion(empty, "決着", {}).ends_with("# 次に確かめること\n該当なし"));
+    CHECK(compose_dialectic_conclusion(old, "決着", {}).find("# 次に確かめること") == std::string::npos);
 }
 
 // ── V7 / V8 ─────────────────────────────────────────────────────────────

@@ -83,6 +83,24 @@
                           "criterion": "C-12 trackAppReviews(ports, store, opts): レビュー取得に失敗したアプリ数を返し、全件失敗なら出現記録を追加しない",
                           "mode": "observe",
                           "file": "src/crawler/steam-persona/track.ts"
+                      },
+                      {
+                          "id": "C-16",
+                          "module": "src/flow/contracts/argument-pattern-eval.contract.ts",
+                          "sample": 1,
+                          "symbol": "scorePatternGuesses",
+                          "criterion": "C-16 scorePatternGuesses(guesses): 判別不能を分母に残して正答率を計算し、対象発言が無ければ未測定を返す",
+                          "mode": "observe",
+                          "file": "src/flow/argument-pattern-eval/metrics.ts"
+                      },
+                      {
+                          "id": "C-17",
+                          "module": "src/flow/contracts/argument-pattern-checks.contract.ts",
+                          "sample": 1,
+                          "symbol": "measureNextChecks",
+                          "criterion": "C-17 measureNextChecks(conclusion): 次に確かめることの件数と分類の種類数を集計し、欄が無ければ未測定を返す",
+                          "mode": "observe",
+                          "file": "src/flow/argument-pattern-eval/metrics.ts"
                       }
                   ],
     "runtimeFile":  "src/flow/contracts/runtime.ts"

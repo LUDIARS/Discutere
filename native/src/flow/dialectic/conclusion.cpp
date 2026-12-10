@@ -60,7 +60,7 @@ ConclusionResult conclude_dialectic(persona_engine::LLMClient& llm, const Conclu
     const std::string table = render_settlement_table(ta);
     const auto unresolved = collect_unresolved_facts(args.settlements);
 
-    std::optional<std::string> summary;
+    std::optional<DialecticSummary> summary;
     if (!args.settlements.empty()) {
         CostLogContext ctx;
         ctx.flow = args.flow;

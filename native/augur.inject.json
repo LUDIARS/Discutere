@@ -1,5 +1,5 @@
 {
   "service": "discutere-playtest",
-  "include": ["src/playtest/*.cpp", "src/flow/debater_templates.cpp", "src/flow/dialectic/histrio_context.cpp"],
+  "include": ["src/playtest/*.cpp", "src/flow/debater_templates.cpp", "src/flow/dialectic/histrio_context.cpp", "src/flow/dialectic/exchange_affirmation.cpp"],
   "rules": {"contract-wrap": true}
 }

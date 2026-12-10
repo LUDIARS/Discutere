@@ -50,7 +50,7 @@ struct Run {
 };
 
 /** 賛成の論拠 1 件に反対の 1 人が答える応酬を回す。turn は反対の応答の LLM 応答列。 */
-Run run_one(const Json& turn_responses, bool drill) {
+Run run_one(const Json& turn_responses, bool drill, bool affirm_on_pressure = false) {
     w2g::TempFlowDb tmp;
     FlowPersona pro;
     pro.id = "p-pro";
@@ -111,6 +111,7 @@ Run run_one(const Json& turn_responses, bool drill) {
     a.turnCap = 4;
     a.ruleCheck = false;
     a.drillDown = drill;
+    a.affirmOnPressure = affirm_on_pressure;
     a.turnLlm = [&](const FlowPersona&, int) { return std::make_unique<Borrowed>(turn_llm); };
     a.ruleCheckLlm = [&](int) { return std::make_unique<Borrowed>(judge); };
     a.makeRecord = [&](const RecordArgs& r) {
@@ -144,6 +145,27 @@ const char* kGood =
     R"({"act":"rebut","attack":"data","kind":"induction","data":"課金しない人が 9 割","warrant":"売上は一部の人に偏っていて、必要とは言い切れない","text":"売上は一部の人だけだよ"})";
 
 } // namespace
+
+TEST_CASE("自他肯定: 譲歩の直後に司会が一度だけ発言し、応答に使う LLM 呼び出しは増えない") {
+    const auto response = Json::array({ok(R"({"act":"concede","text":"その論拠は認めます"})")});
+    const auto enabled = run_one(response, false, true);
+    const auto disabled = run_one(response, false);
+    CHECK_EQ(acts(enabled), "concede,fac,fac,");
+    CHECK_EQ(acts(disabled), "concede,fac,");
+    CHECK_EQ(enabled.turnCalls, disabled.turnCalls);
+    CHECK_EQ(enabled.state, disabled.state);
+    if (enabled.records.size() == 3) {
+        CHECK(enabled.records[1].text.find("双方の貢献") != std::string::npos);
+        CHECK_EQ(enabled.records[1].turn, enabled.records[0].turn + 1);
+    }
+}
+
+TEST_CASE("自他肯定: 論拠が押されたときに一度だけ挟み、その後の譲歩では繰り返さない") {
+    const auto enabled = run_one(Json::array({ok(kGood), ok(R"({"act":"concede","text":"その反論は認めます"})")}), false, true);
+    CHECK_EQ(acts(enabled), "rebut,fac,fac,concede,fac,");
+    CHECK_EQ(enabled.turnCalls, std::size_t{2});
+    if (enabled.records.size() == 5) CHECK(enabled.records[1].text.find("双方の貢献") != std::string::npos);
+}
 
 TEST_CASE("深掘り: 論拠の不足 (データ・論拠が無い / 形が崩れて読めない) だけを対象にし、突く先の欠けと前提ルール違反は対象外") {
     ParsedExchangeTurn degraded;

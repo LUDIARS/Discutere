@@ -94,6 +94,8 @@ struct GroundExchangeArgs {
     int turnCap = 0;
     /** 形の崩れた応答を 1 回だけ言い直させる (flow.dialectic.drillDown)。 */
     bool drillDown = false;
+    /** 論述パターン付きの通常議論で、自他肯定の一言を挟む。 */
+    bool affirmOnPressure = false;
     bool ruleCheck = true;
     std::optional<std::string> judgeModel;
     TurnLlmFactory turnLlm;

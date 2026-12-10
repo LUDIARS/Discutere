@@ -552,6 +552,7 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
             ea.turnCap = std::max(0, static_cast<int>(cfg.flow.dialectic.exchangeTurns));
             ea.ruleCheck = cfg.flow.dialectic.ruleCheck;
             ea.drillDown = cfg.flow.dialectic.drillDown;
+            ea.affirmOnPressure = cfg.flow.dialectic.argumentPatterns && !proxy_mode;
             ea.judgeModel = judge_model;
             ea.turnLlm = [&](const FlowPersona& persona, int t) {
                 if (state) state->set_position(round, issue_count, t);

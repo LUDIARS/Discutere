@@ -24,14 +24,20 @@ struct DialecticSummaryArgs {
 
 std::string build_dialectic_summary_prompt(const DialecticSummaryArgs& args);
 
-/** JSON の summary (非空) を取り出す。無ければ nullopt。 */
-std::optional<std::string> parse_dialectic_summary(const std::string& text);
+struct DialecticSummary {
+    std::string text;
+    /** 分類を検査済みの箇条書き。nullopt は旧形式または形式不正。 */
+    std::optional<std::vector<std::string>> nextChecks;
+};
+
+/** JSON の summary (非空) と次の確認項目を取り出す。要約が無ければ nullopt。 */
+std::optional<DialecticSummary> parse_dialectic_summary(const std::string& text);
 
 /** 要約を 1 回生成する (JSON 崩れは同じ呼び出しで 1 回だけやり直す)。失敗は nullopt。 */
-std::optional<std::string> generate_dialectic_summary(persona_engine::LLMClient& llm, const DialecticSummaryArgs& args);
+std::optional<DialecticSummary> generate_dialectic_summary(persona_engine::LLMClient& llm, const DialecticSummaryArgs& args);
 
 /** 結論本文 = 要約 (無ければ定型の断り) + 決着表 + 未解決の事実問題。 */
-std::string compose_dialectic_conclusion(const std::optional<std::string>& summary, const std::string& settlement_table,
+std::string compose_dialectic_conclusion(const std::optional<DialecticSummary>& summary, const std::string& settlement_table,
                                          const std::vector<std::string>& unresolved_facts);
 
 } // namespace di::flow::dialectic

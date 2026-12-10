@@ -4,8 +4,9 @@ project: Discutere
 kind: 設計
 author: Opus (Cc セッション)
 created: 2026-11-23
-status: 実装 (P1〜P3 は 2026-11-23 neco「全部推奨どおり」。軸 A・軸 B・割り当て・押されたときの切り替え・記録を実装。司会の自他肯定の一言と測り方 (§3.5) は未実装)
+status: 実装 (P1〜P3、司会の自他肯定、判別評価と確認項目の比較)
 related:
+  - actio:d1570555-e61b-4fa9-9d4c-076b381da4df
   - E:/Document/Ars/Histrio/spec/feature/virtual-persona-life-script.md (人生脚本パターン 6 種・反応表・OK牧場)
   - spec/feature/flow/dialectic.md §2.5 (論拠の 3 種類・トゥールミンの 6 要素)
   - spec/plan/2026-11-23-persona-game-archetype-context.md (人物像・ゲームの型)
@@ -96,4 +97,17 @@ neco (2026-11-24)「Di の議論者はワンオフで作られた人格なので
 | 記録 | `flow_session_persona.script_pattern` / `reasoning_style` / `pattern_catalog_version` (migration `2026-11-23-session-persona-argument-pattern`)。ログに `論述パターン (版): 名前=パターン/論じ方` |
 | 設定 | `flow.dialectic.argumentPatterns` (env `DISCUTERE_FLOW_DIALECTIC_ARGUMENT_PATTERNS`、既定 true) |
 
-未実装 (次の段): 司会が場を自他肯定へ戻す定型の一言 (§2.1)、癖が発言に出ているかの判別評価と決着表の比較 (§3.5)。
+## 7. 司会の自他肯定と評価
+
+- 論述パターンを有効にした通常の弁証法議論では、検査済みの譲歩、または反論による定立の論拠の崩れの直後に、司会が双方の貢献を認める。定型の一言を論点ごとに一度まで発言する。論証グラフ、応答上限、LLM 呼び出し回数には影響しない。
+- native の結論生成は既存の要約呼び出しで確認項目を 0〜3 件、事実・遊び手の体験・実装・リスクのいずれかに分類して取得する。決着表の後ろの `次に確かめること` に出す。旧形式や分類が不正な応答は未測定として扱う。
+- `npm run eval:argument-patterns -- --db <flow.db> --session <id> [--baseline <id>] [--max-texts 12]` は移行済み flow DB を読み取り専用で開く。司会とエラーを除いた発言からキャスト名を伏せ、代理議論と同じ二択判別で軸 A・B を別々に測る。Di カタログを比較用の定義とし、未登録 ID は測定から外す。分母、正答、判別不能、正答率を表示する。偶然水準は 0.5。判別には設定済みの LLM を使い、伏せ字後の発言をその LLM に渡す。
+- 比較対象には同じ議題・議論種別・タグ・エンジン版で完了したパターンなしの議論を指定する。比較は同じキャストと論点で採取し、項目数と分類の種類数の差を見る。分類の種類数は意味の重複を直接判定する指標ではない。
+
+### 受け入れ契約
+
+```text
+C-18 render_exchange_affirmation(enabled, acknowledged, pressured): 対象議論で譲歩または論拠の崩れを検知したときだけ、両者の貢献を認める定型文を返す
+C-16 scorePatternGuesses(guesses): 判別不能を分母に残して正答率を計算し、対象発言が無ければ未測定を返す
+C-17 measureNextChecks(conclusion): 次に確かめることの件数と分類の種類数を集計し、欄が無ければ未測定を返す
+```

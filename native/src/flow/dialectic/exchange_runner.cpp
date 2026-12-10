@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "flow/dialectic/drilldown.hpp"
+#include "flow/dialectic/exchange_affirmation.hpp"
 #include "flow/dialectic/exchange_prompt.hpp"
 #include "flow/dialectic/issue_context.hpp"
 #include "flow/dialectic/ground_state.hpp"
@@ -138,6 +139,15 @@ ExchangeEnd run_ground_exchange(const GroundExchangeArgs& args) {
         a.turn = t;
         a.text = text;
         return a;
+    };
+    bool affirmed = false;
+    auto affirm = [&](bool acknowledged, const Side& affected_side) {
+        if (affirmed || !args.affirmOnPressure) return;
+        const auto line = render_exchange_affirmation(args.affirmOnPressure, acknowledged,
+            !acknowledged && is_pressed_in_exchange(exchange, by_side, affected_side));
+        if (line.empty()) return;
+        args.commit(args.makeRecord(make(args.facilitator, ++turn, std::string(line))));
+        affirmed = true;
     };
     // 問いとして記録する (応答待ちは閉じない。深掘りの前の応答に使う)。
     auto record_question = [&](const FlowPersona& persona, int t, const std::string& text, const ArgumentNode& node) {
@@ -307,6 +317,7 @@ ExchangeEnd run_ground_exchange(const GroundExchangeArgs& args) {
                 args.commit(record);
                 args.applyGraph(record, "concede", node.utteranceId);
                 exchange.accept(node.id);
+                affirm(true, side);
                 break;
             }
 
@@ -340,6 +351,7 @@ ExchangeEnd run_ground_exchange(const GroundExchangeArgs& args) {
                 if (parsed.kind) nn.kind = parsed.kind;
                 nn.text = parsed.text;
                 exchange.rebut(node.id, nn);
+                affirm(false, node.side);
                 if (drilled) {
                     end.drillRecovered++;
                     log("論点 " + r + " ターン " + ts + " (" + persona.name + "): 深掘りの言い直しで反論の形が整った");

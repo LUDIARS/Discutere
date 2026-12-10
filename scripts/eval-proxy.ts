@@ -16,12 +16,9 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { getConfig } from "../src/config.js";
-import type { LLMClient } from "../src/persona-engine/llm/client.js";
-import { AnthropicSdkClient } from "../src/persona-engine/llm/anthropic.js";
-import { ClaudeCliClient } from "../src/persona-engine/llm/claude-cli.js";
-import { LocalOpenAiClient } from "../src/persona-engine/llm/local-openai.js";
 import { listProxyProfiles, setProxyEvalStatus } from "../src/flow/proxy/store.js";
 import { evaluateProxy } from "../src/flow/proxy/eval/run.js";
+import { buildFlowEvalLlm } from "./flow-eval-llm.js";
 
 function valueOf(flag: string): string | undefined {
   const index = process.argv.indexOf(flag);
@@ -36,30 +33,6 @@ function valuesOf(flag: string): string[] {
     if (a === flag && v && !v.startsWith("--")) out.push(v);
   });
   return out;
-}
-
-/** 評価専用スクリプトなので LLM が無ければ止める (黙って測らずに合格にしない)。 */
-function buildLlm(): LLMClient {
-  const config = getConfig();
-  if (config.llm.backend === "local") {
-    return new LocalOpenAiClient({
-      baseUrl: config.llm.local.baseUrl,
-      defaultModel: config.llm.local.model,
-      apiKey: config.llm.local.apiKey,
-      defaultTimeoutMs: config.llm.local.timeoutMs,
-    });
-  }
-  if (config.llm.backend === "claude-cli") {
-    return new ClaudeCliClient({
-      defaultTimeoutMs: config.llm.claudeCliTimeoutMs,
-      defaultModel: config.llm.model,
-      gitBashPath: config.llm.gitBashPath,
-    });
-  }
-  if (config.llm.anthropicApiKey) {
-    return new AnthropicSdkClient({ apiKey: config.llm.anthropicApiKey, defaultModel: config.llm.model });
-  }
-  throw new Error("eval:proxy には LLM が必要です (llm.backend=local / claude-cli か ANTHROPIC_API_KEY)");
 }
 
 const DEFAULT_HELDOUT = "data/proxy/heldout.jsonl";
@@ -98,7 +71,7 @@ if (!heldOutFile) {
 const heldOut = readHeldOut(heldOutFile);
 const sessionIds = valuesOf("--session");
 const config = getConfig();
-const llm = buildLlm();
+const llm = buildFlowEvalLlm();
 const model = config.flow.proxy.stanceModel || config.flow.dialectic.judgeModel || undefined;
 
 const rows = listProxyProfiles({ genre });
