@@ -1,7 +1,7 @@
 /**
  * 外部データ Canalis パイプライン実行スクリプト。
  *
- * @ludiars/canalis の YouTubeSource / RedditSource で ① クロール →
+ * Canalis の実行ファイル (`canalis crawl youtube / reddit`、env CANALIS_BIN) で ① クロール →
  * Di の ExternalSentimentTransform で ② 感情カスケード →
  * Di の KuzuGraphClient で ③ KgBatch 書込。
  *
@@ -18,8 +18,7 @@
  *   ANTHROPIC_API_KEY            (Residual LLM。省略時は Tier 0/1 で打ち止め)
  */
 
-import { YouTubeSource, RedditSource } from "@ludiars/canalis";
-import type { RawRecord, KgBatch } from "@ludiars/canalis";
+import { crawlWithCanalis, type KgBatch, type RawRecord } from "../src/crawler/canalis-cli.js";
 import { ExternalSentimentTransform } from "../src/crawler/canalis-bridge.js";
 import { openKuzuGraph } from "../src/core/db/kuzu-graph-client.js";
 import { LocalOpenAiClient } from "../src/persona-engine/llm/local-openai.js";
@@ -57,13 +56,11 @@ async function crawl(args: ReturnType<typeof parseArgs>): Promise<RawRecord[]> {
     const apiKey = await getYoutubeApiKey();
     if (!apiKey) throw new Error("DISCUTERE_YOUTUBE_API_KEY is not set in the Excubitor-injected environment");
     if (!args.videoId) throw new Error("--video-id is required for source=youtube");
-    const src = new YouTubeSource();
-    return src.crawl({ videoId: args.videoId, apiKey, maxResults: args.maxResults ?? 200 });
+    return crawlWithCanalis("youtube", { videoId: args.videoId, apiKey, maxResults: args.maxResults ?? 200 });
   }
   if (args.source === "reddit") {
     if (!args.subreddit) throw new Error("--subreddit is required for source=reddit");
-    const src = new RedditSource();
-    return src.crawl({
+    return crawlWithCanalis("reddit", {
       subreddit: args.subreddit,
       sort: args.sort ?? "top",
       limit: args.maxResults ?? 100,

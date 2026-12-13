@@ -94,3 +94,5 @@ TEST_CASE("共有文脈: これまでの論点を入れても定立と応酬の�
     const std::string exchange = build_exchange_prompt(pa);
     CHECK(exchange.rfind(prefix, 0) == 0);
 }
+
+DI_TEST_MAIN()

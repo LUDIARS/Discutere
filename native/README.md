@@ -51,7 +51,8 @@ libFuzzer で回すときは Clang で `-DDI_FUZZ=ON` (`tests/fuzz/CMakeLists.tx
 ## 起動
 
 作業ディレクトリをリポのルートにし、移植前と同じ env (`BACKEND_PORT`・`DATABASE_PATH` 等) と `discutere.config.json` で起動する。
-サイドカーを使うので、リポのルートに `npm install` 済みの `node_modules` (pdf-parse / mammoth / tar / @ludiars/canalis / tsx) が要る。
+サイドカーを使うので、リポのルートに `npm install` 済みの `node_modules` (pdf-parse / mammoth / tar / tsx) が要る。
+Notion リンクの取得は Canalis C++ 版 (`lib/canalis/native`) をビルドで直接リンクする。公開ページは導入済みの Edge / Chrome を使う (別のブラウザは env `CANALIS_BROWSER`)。
 
 ```
 BACKEND_PORT=3110 ./native/build/bin/discutere-server

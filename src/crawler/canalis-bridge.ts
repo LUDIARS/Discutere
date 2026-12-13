@@ -1,14 +1,13 @@
 /**
- * Di の ② Transform — @ludiars/canalis の Transform<KgBatch> を実装する。
+ * Di の ② Transform — Canalis の Transform<KgBatch> の形 (型は ./canalis-cli.ts に写した) を実装する。
  *
- * RawRecord[] (Canalis YouTubeSource / RedditSource 産) を受けて、
+ * RawRecord[] (Canalis の実行ファイル `canalis crawl youtube / reddit` の出力) を受けて、
  * 0+1 感情カスケードを走らせ、ExternalSentiment KgBatch[] を返す。
  *
- * ③ Save は @ludiars/canalis の KuzuSink (または Di の KuzuGraphClient への直書き) が担う。
+ * ③ Save は Di の KuzuGraphClient への直書き (scripts/ext-canalis-run.ts) が担う。
  */
 
-import type { Transform } from "@ludiars/canalis";
-import type { KgBatch, RawRecord } from "@ludiars/canalis";
+import type { KgBatch, RawRecord, Transform } from "./canalis-cli.js";
 import { cascadeSentiment, type CascadeClients, type Signal } from "./sentiment/cascade.js";
 
 export interface ExternalSentimentTransformOptions {
@@ -30,7 +29,7 @@ function extractSignal(record: RawRecord): Signal | undefined {
 
 /**
  * Di の外部感情 Transform。
- * Canalis の `PipelineDeps.transforms` に `"di-external-sentiment"` として差し込む。
+ * scripts/ext-canalis-run.ts が Canalis の取得結果に掛ける。
  */
 export class ExternalSentimentTransform implements Transform<KgBatch> {
   readonly name = "di-external-sentiment";

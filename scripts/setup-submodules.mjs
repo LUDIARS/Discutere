@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// LUDIARS 依存 (llm-gateway / blackbox / sentiment-core / canalis / vestigium / fundamentum) を
+// LUDIARS 依存 (llm-gateway / blackbox / sentiment-core / vestigium / fundamentum) を
 // git submodule (lib/*) として取得・ビルドする。GitHub Packages の NODE_AUTH_TOKEN は不要。
 // @spec sentiment 空間の一本化
 import { execFileSync, spawn } from "node:child_process";
@@ -48,8 +48,9 @@ if (!process.argv.includes("--skip-git-update")) {
 
 // Lapilli は pnpm workspace だが、必要なパッケージは自己完結した build script を持つため
 // pnpm 無しで個別に npm install/build できる。
+// Canalis は C++ 版を native/ のビルドで直接リンクし、運用スクリプトは実行ファイル (env CANALIS_BIN) を呼ぶので、
+// npm では入れない (playwright と chromium も要らない)。
 const packageDirectories = [
-  "lib/canalis",
   "lib/fundamentum",
   "lib/lapilli/packages/llm-gateway",
   "lib/lapilli/packages/sentiment-core",
@@ -107,9 +108,6 @@ async function setupPackage(relDir) {
   await runAsync("npm", ["run", "build"], cwd);
 }
 
-// Canalis is the only expensive cold install. Overlap it with the remaining
-// independent packages without starting several competing npm downloads.
-const canalisDirectory = "lib/canalis";
 let setupFailure = null;
 async function setupPackageGuarded(relDir) {
   if (setupFailure) return;
@@ -120,15 +118,10 @@ async function setupPackageGuarded(relDir) {
   }
 }
 
-await Promise.all([
-  setupPackageGuarded(canalisDirectory),
-  (async () => {
-    for (const relDir of packageDirectories) {
-      if (setupFailure) break;
-      if (relDir !== canalisDirectory) await setupPackageGuarded(relDir);
-    }
-  })(),
-]);
+for (const relDir of packageDirectories) {
+  if (setupFailure) break;
+  await setupPackageGuarded(relDir);
+}
 if (setupFailure) throw setupFailure;
 
 // 依存表へ後から足した file: パッケージ (build 不要の @ludiars/one-shot 等) を、

@@ -6,10 +6,10 @@
 #include <stdexcept>
 
 #include "base/json.hpp"
-#include "base/sidecar.hpp"
 #include "base/strings.hpp"
 #include "base/url.hpp"
 #include "config.hpp"
+#include "flow/notion_canalis.hpp"
 
 namespace di::flow {
 namespace {
@@ -47,45 +47,12 @@ bool is_notion_host(const std::string& host) {
 
 void clamp_page(NotionLinkPage& p) { p.depth = std::max(0, p.depth); }
 
-NotionCrawlResult parse_sidecar_result(const Json& r) {
-    NotionCrawlResult out;
-    if (!r.is_object()) throw std::runtime_error("canalis sidecar returned invalid result");
-    for (const auto& p : json_array(r, "pages")) {
-        if (!p.is_object()) continue;
-        NotionLinkPage page;
-        page.url = json_string(p, "url");
-        page.title = json_string(p, "title");
-        const double d = json_number(p, "depth");
-        page.depth = std::isfinite(d) ? static_cast<int>(std::clamp(d, 0.0, 64.0)) : 0;
-        page.markdown = json_string(p, "markdown");
-        out.pages.push_back(std::move(page));
-    }
-    for (const auto& w : json_array(r, "warnings"))
-        if (w.is_string()) out.warnings.push_back(w.get<std::string>());
-    return out;
-}
-
 int config_int(double v, int lo, int hi) {
     if (!std::isfinite(v)) return lo;
     return static_cast<int>(std::clamp(std::floor(v), static_cast<double>(lo), static_cast<double>(hi)));
 }
 
 } // namespace
-
-std::chrono::milliseconds notion_sidecar_timeout(int max_pages) {
-    const long long ms = 60'000LL + 30'000LL * std::max(1, max_pages);
-    return std::chrono::milliseconds(std::min(ms, 15LL * 60'000LL));
-}
-
-NotionCrawlResult run_canalis_crawl_sidecar(const std::string& url, int depth, int max_pages) {
-    sidecar::Options o;
-    o.timeout = notion_sidecar_timeout(max_pages);
-    o.max_output = kNotionSidecarMaxOutput;
-    o.json_limits = JsonLimits{kNotionSidecarMaxOutput, 1'000'000, 16};
-    const auto r = sidecar::run("canalis-crawl.ts", Json{{"url", url}, {"depth", depth}, {"maxPages", max_pages}}, o);
-    if (!r.ok) throw std::runtime_error(r.error);
-    return parse_sidecar_result(r.result);
-}
 
 bool is_notion_url(std::string_view url) {
     auto u = url::parse(str::trim(url));
@@ -172,7 +139,7 @@ std::string render_notion_pages(const std::vector<NotionLinkPage>& pages, const 
 }
 
 std::string resolve_notion_url(const std::string& url, int depth, int max_pages, const ExpandNotionOpts& opts) {
-    const auto& crawler = opts.crawler ? opts.crawler : NotionUrlCrawler(run_canalis_crawl_sidecar);
+    const auto& crawler = opts.crawler ? opts.crawler : NotionUrlCrawler(run_canalis_crawl);
     auto r = crawler(url, std::clamp(depth, 0, MAX_NOTION_DEPTH), std::clamp(max_pages, 1, MAX_NOTION_PAGES));
     if (opts.warn)
         for (const auto& w : r.warnings) opts.warn(w);

@@ -2,8 +2,8 @@
 // src/flow/notion-link.ts の移植: ペーパー作成の入力に含まれる Notion リンクをクロールして本文 md に展開する。
 //
 // - 本文中の Notion URL の検出 (notion.so / notion.com / *.notion.site、末尾の句読点を除く) と「深さ:N」指示の読み取りは C++。
-// - 取得そのもの (Notion API / Playwright による公開ページ) は @ludiars/canalis を Node のサイドカー
-//   native/sidecar/canalis-crawl.ts で呼ぶ (token は Node 側で env NOTION_TOKEN から読む。C++ は token を持たない)。
+// - 取得そのもの (Notion API / 導入済みブラウザによる公開ページ) は Canalis C++ 版を直接リンクして呼ぶ
+//   (flow/notion_canalis.hpp。token は Canalis が env NOTION_TOKEN から読む)。
 // - 深さは既定 flow.notionLinks.maxDepth (2)。本文の「深さ:N」/「depth:N」指示で上書きできる (0..MAX_NOTION_DEPTH)。
 // 取得失敗は warn して他リンク・議論を止めない (graceful)。
 #include <chrono>
@@ -18,12 +18,10 @@ namespace di::flow {
 
 /** 深さ指示の上限 (全階層取得の暴発を防ぐ)。 */
 inline constexpr int MAX_NOTION_DEPTH = 5;
-/** 1 リンクあたりのページ数の上限 (サイドカーの入力検査と同じ)。 */
+/** 1 リンクあたりのページ数の上限。 */
 inline constexpr int MAX_NOTION_PAGES = 200;
 /** 1 本文から展開するリンク数の上限。 */
 inline constexpr std::size_t MAX_NOTION_LINKS = 20;
-/** サイドカーの出力上限 (1 リンクぶん)。 */
-inline constexpr std::size_t kNotionSidecarMaxOutput = 32u << 20;
 
 struct NotionLinkPage {
     std::string url;
@@ -40,10 +38,6 @@ struct NotionCrawlResult {
 
 /** 1 リンクを取得する境界 (テストで差し替える)。失敗は例外 (what() が warn の理由になる)。 */
 using NotionUrlCrawler = std::function<NotionCrawlResult(const std::string& url, int depth, int max_pages)>;
-
-/** 既定: native/sidecar/canalis-crawl.ts を起動する。期限は ページ数 × 30 秒 + 60 秒 (上限 15 分)。 */
-NotionCrawlResult run_canalis_crawl_sidecar(const std::string& url, int depth, int max_pages);
-std::chrono::milliseconds notion_sidecar_timeout(int max_pages);
 
 /** Notion のホスト (notion.so / notion.com / *.notion.site) を持つ http(s) URL か (Canalis の isNotionUrl)。 */
 bool is_notion_url(std::string_view url);

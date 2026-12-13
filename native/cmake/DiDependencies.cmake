@@ -71,6 +71,18 @@ set(LAPILLI_NATIVE_NET OFF)
 set(LAPILLI_NATIVE_TESTS OFF)
 add_subdirectory("${_di_lapilli_dir}" "${CMAKE_BINARY_DIR}/_lapilli" EXCLUDE_FROM_ALL)
 
+# Canalis C++ 版 (lib/canalis/native、submodule の gitlink で固定)。Notion リンクの取得 (flow/notion_canalis) が
+# canalis::crawl を直接リンクする。json / boost / Lorica::boundary は上で宣言したものを使う。Boost.Beast の
+# 分離コンパイル単位は di_infra (beast_src.cpp) が持つので、Canalis では作らない (二重のリンクを避ける)。
+# そのため Canalis の実行ファイル canalis はこのツリーでは作らない。運用スクリプトは Canalis の Release の
+# 実行ファイルを env CANALIS_BIN (無ければ PATH の canalis) で呼ぶ (src/crawler/canalis-cli.ts)。
+set(_di_canalis_dir "${CMAKE_CURRENT_LIST_DIR}/../../lib/canalis/native")
+if(NOT EXISTS "${_di_canalis_dir}/CMakeLists.txt")
+  message(FATAL_ERROR "Canalis native is missing. Run git submodule update --init lib/canalis")
+endif()
+set(CANALIS_COMPILE_BEAST OFF CACHE BOOL "" FORCE)
+add_subdirectory("${_di_canalis_dir}" "${CMAKE_BINARY_DIR}/_canalis" EXCLUDE_FROM_ALL)
+
 add_library(di_boost INTERFACE)
 target_include_directories(di_boost SYSTEM INTERFACE ${boost_SOURCE_DIR})
 # Beast は分離コンパイル: 実装 (.ipp、zlib を含む) は生成した 1 単位 (beast_src.cpp) にだけ置き、

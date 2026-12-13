@@ -5,17 +5,10 @@
  *                             --max-reviews-per-app N --max-authors N]
  *
  * 定期実行は Concordia timer delegation からこのコマンドを叩く。
- * 取得層は @ludiars/canalis/steam (①adapter)、制御・状態はこのリポ (②) が持つ。
+ * 取得層は Canalis の実行ファイル (①adapter、env CANALIS_BIN)、制御・状態はこのリポ (②) が持つ。
  */
 
-import {
-  fetchAppReviewSummary,
-  fetchAppReviews,
-  fetchNewReleases,
-  fetchUserReviews,
-} from "@ludiars/canalis/steam";
-
-import type { SteamFetchPorts } from "../src/crawler/steam-persona/ports.js";
+import { canalisSteamPorts } from "../src/crawler/steam-persona/canalis-ports.js";
 import { runSteamPersona, type SteamPersonaRunOptions } from "../src/crawler/steam-persona/runner.js";
 
 function numFlag(args: string[], name: string): number | undefined {
@@ -29,13 +22,7 @@ function numFlag(args: string[], name: string): number | undefined {
   return v;
 }
 
-const ports: SteamFetchPorts = {
-  fetchNewReleases: ({ maxApps }) => fetchNewReleases({ maxApps }),
-  fetchTotalReviews: async (appId) => (await fetchAppReviewSummary({ appId })).total_reviews ?? 0,
-  fetchAppReviews: ({ appId, maxReviews, stopAtRecommendationId }) =>
-    fetchAppReviews({ appId, maxReviews, stopAtRecommendationId }),
-  fetchUserReviews: ({ steamId }) => fetchUserReviews({ steamId }),
-};
+const ports = canalisSteamPorts();
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);

@@ -1,8 +1,8 @@
 /**
  * steam-persona が使う取得層 (①Canalis steam adapter) の注入境界。
  *
- * 実体は @ludiars/canalis/steam の fetchNewReleases / fetchAppReviewSummary /
- * fetchAppReviews / fetchUserReviews。テストではここを fake に差し替えるため、
+ * 実体は Canalis の実行ファイルの steam-new-releases / steam-review-summary / steam-app-reviews /
+ * steam-user-reviews (./canalis-ports.ts)。テストではここを fake に差し替えるため、
  * 必要な形だけを構造的に写した型を置く (Canalis 側の型変更には typecheck で気付く)。
  */
 
