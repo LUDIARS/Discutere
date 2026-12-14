@@ -5,13 +5,13 @@
   取得し、同一 ID が複数のゲームに対して投稿しているのを検出する。その後その ID のレビューを
   集中的に集め、ペルソナの元データとする。これを自動的に収集するツールを用意する。」
 - 関連: EXTERNAL-SOURCES.md §4.1 (steam collector) / §6 (persona アンカー) 、
-  Canalis `src/crawl/steam/` (①adapter) 、Voluptas persona-engine v2 (下流の消費側候補) 。
+  Canalis `native/src/canalis/crawl/steam/` (①adapter) 、Voluptas persona-engine v2 (下流の消費側候補) 。
 
 ## 1. 役割分担
 
 | 層 | 置き場 | 責務 |
 | --- | --- | --- |
-| ① 取得 | Canalis `@ludiars/canalis/steam` | 新作一覧 / アプリ別レビュー / ユーザ別レビューの決定論取得 (API キー不要・LLM なし) |
+| ① 取得 | Canalis の実行ファイル `canalis crawl steam-*` / `steam-review-summary` (`src/crawler/steam-persona/canalis-ports.ts`、env `CANALIS_BIN`) | 新作一覧 / アプリ別レビュー / ユーザ別レビューの決定論取得 (API キー不要・LLM なし) |
 | ② 制御・状態 | Di `src/crawler/steam-persona/` | 閾値判定・増分管理・横断検出・集中収集の指揮と sidecar 永続化 |
 | 出力 | `data/external/steam-persona/authors/<steamid64>.jsonl` | ExternalUtterance 互換のペルソナ元データ (Vo / Hi が消費) |
 

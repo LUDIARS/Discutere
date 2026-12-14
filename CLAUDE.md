@@ -11,7 +11,8 @@
 - **この文書の `src/a/b-c.ts` という記述は、サーバの機能については `native/src/a/b_c.{hpp,cpp}` を指す**
   (ディレクトリ・ファイル名の `-` は `_`、名前空間 `di::a`)。機能を変えるときは C++ 側を直す。
 - `src/` に残る TS は運用スクリプト (`scripts/`、`npm run <名前>`) とサイドカー (`native/sidecar`: PDF/DOCX 抽出・
-  Notion クロール・tar.gz 作成) が import する分だけ。サーバと同じロジックを TS で持つスクリプト (headless 議論など) は
+  tar.gz 作成) が import する分だけ。Canalis (Notion・Steam・YouTube・Reddit の取得) は C++ 版を使う
+  (サーバは `lib/canalis/native` を直接リンク、スクリプトは実行ファイル `canalis` を env `CANALIS_BIN` で呼ぶ)。サーバと同じロジックを TS で持つスクリプト (headless 議論など) は
   C++ 側の変更に追従しないので、挙動の正本は C++。
 - 検査: `ctest` (C++)、`npm run typecheck` と `npm run test:*` (残した TS)。検査用ビルドは `-DDI_SANITIZE=address,undefined` / `thread`。
 

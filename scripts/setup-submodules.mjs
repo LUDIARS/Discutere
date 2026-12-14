@@ -30,14 +30,6 @@ function run(cmd, args, cwd) {
   execFileSync(invocation.executable, invocation.args, {
     cwd,
     stdio: "inherit",
-    env: {
-      ...process.env,
-      // canalis が playwright に依存しており、postinstall のブラウザバイナリ DL
-      // (数百 MB) がコールドキャッシュ環境で審査ゲートの 600s を食い潰す。
-      // ここはライブラリとしての install+build だけなのでブラウザは不要。
-      // 実ブラウザが要る利用側 (crawl 実行) は各自 `npx playwright install` する。
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
-    },
   });
 }
 

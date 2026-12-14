@@ -42,7 +42,7 @@
 | @ludiars/sentiment-core | (submodule) | 1 | 語彙ベースの感情スコア | 置き換え | モデル推論は無く語彙辞書と算術のみ (493 行) なので移植 |
 | @ludiars/vestigium | (submodule) | 15 | JSONL ログ | 置き換え | JSONL 書き出し・日次切替・保持期限を C++ で実装 (pino/zod 不要) |
 | fundamentum | (submodule) | 1 | 議論 export (content-addressed) | 置き換え | SHA-256 と JSON 正規化のみ。OpenSSL で移植 |
-| @ludiars/canalis | (submodule) | 5 (playwright 含む) | Notion/公開ページのクロール | **Node のまま** | ブラウザ操作 (playwright) を伴う。サイドカー (別プロセス) で呼ぶ |
+| @ludiars/canalis | (submodule) | 5 (playwright 含む) | Notion/公開ページのクロール | 置き換え | Canalis の C++ 版 (`lib/canalis/native`) を直接リンクする (`flow/notion_canalis.cpp`)。導入済みの Edge / Chrome を使い、playwright は要らない (Discutere #266) |
 | pdf-parse | 2.4.5 | 13 | 仕様書 PDF 抽出 | **Node のまま** | 複雑な外部形式。サイドカー |
 | mammoth | 1.12.2 | 26 | 仕様書 DOCX 抽出 | **Node のまま** | 複雑な外部形式。サイドカー |
 | tar | 7.5.22 | 6 | バックアップ tar.gz 作成 | **Node のまま** | 指示書により自作しない。サイドカー |
@@ -123,6 +123,5 @@ C++ で新しく付けるもの: 全外部入力 (HTTP 本文・WS フレーム�
 | 機能 | 理由 | 呼び方 |
 |---|---|---|
 | 仕様書の抽出 (PDF/DOCX/XLSX/PPTX/ZIP) `flow/spec-source.ts` | 複雑な外部形式 (指示書 5) | `native/sidecar/di-sidecar.ts` を引数配列で起動 (JSON in/out, 期限・出力上限) |
-| Canalis クロール (Notion/公開ページ, playwright) | ブラウザ操作 (指示書 5) | 同上 |
 | バックアップの tar.gz 作成 | 指示書 5 (`tar`) | 同上。S3 送信 (SigV4) は C++ |
 | `scripts/*.ts` と CLI 専用モジュール (80 ファイル) | 常駐サーバではない | 変更なし |

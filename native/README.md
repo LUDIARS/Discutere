@@ -18,7 +18,7 @@ Discutere の常駐サーバ (C++20)。Node.js 版 (`src/index.ts`) から移し
 | Lapilli | commit f4aa7d5 | submodule `lib/lapilli` の `Lapilli::one_shot` |
 | OpenSSL | 3.x | システム |
 
-Node のまま残す機能 (PDF/DOCX 抽出・Notion クロール・tar.gz 作成) は `sidecar/` を別プロセスで呼ぶ (`sidecar/README.md`)。
+Node のまま残す機能 (PDF/DOCX 抽出・tar.gz 作成) は `sidecar/` を別プロセスで呼ぶ (`sidecar/README.md`)。
 
 ## ビルドとテスト
 
