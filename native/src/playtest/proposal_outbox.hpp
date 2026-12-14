@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 
 #include "base/sqlite.hpp"
@@ -9,8 +10,14 @@ namespace di::playtest {
 
 struct ProposalDestination {
     std::string baseUrl;
+    /** game_id が projectsByGame に無いときの送り先。 */
     std::string projectCode;
+    /** game_id → Concordia のプロジェクトコード。 */
+    std::map<std::string, std::string> projectsByGame = {};
 };
+
+/** 送り先のプロジェクト: game_id の表 → 既定の projectCode の順。 */
+std::string proposal_project_for(const ProposalDestination& destination, const std::string& game_id);
 
 void ensure_proposal_outbox(sql::Database& db);
 void enqueue_playtest_proposal(sql::Database& db, const std::string& gap_id, const std::string& summary, std::int64_t now);

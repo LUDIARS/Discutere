@@ -690,7 +690,8 @@ int run_server() {
             playtest::ensure_proposal_outbox(pl.core->raw());
             pl.proposalDelivery = std::make_unique<persona_engine::facilitator::PeriodicTask>();
             pl.proposalDelivery->start(std::chrono::seconds(15),
-                [core = pl.core, destination = playtest::ProposalDestination{config.managementProposals.baseUrl, config.managementProposals.projectCode}] {
+                [core = pl.core, destination = playtest::ProposalDestination{config.managementProposals.baseUrl, config.managementProposals.projectCode,
+                                                                    config.managementProposals.projectsByGame}] {
                     try {
                         playtest::deliver_next_proposal(core->raw(), destination, time::now_ms());
                     } catch (const std::exception&) {

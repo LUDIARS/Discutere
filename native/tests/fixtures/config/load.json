@@ -166,7 +166,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "anthropic",
@@ -487,7 +488,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "worker-pool",
@@ -798,7 +800,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "claude-cli",
@@ -1128,7 +1131,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "mock",
@@ -1435,7 +1439,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "anthropic",
@@ -1723,7 +1728,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "anthropic",
@@ -2011,7 +2017,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "anthropic",
@@ -2299,7 +2306,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "anthropic",
@@ -2622,7 +2630,8 @@
       },
       "managementProposals": {
         "baseUrl": "",
-        "projectCode": ""
+        "projectCode": "",
+        "projects": {}
       },
       "llm": {
         "backend": "anthropic",

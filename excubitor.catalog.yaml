@@ -36,6 +36,19 @@ services:
       HISTRIO_URL: http://127.0.0.1:4260
       # 認証集約 P4: persona bridge が受ける Cernere service token の aud (= Discutere の storage_slug)。
       CERNERE_PROJECT_STORAGE_SLUG: "discutere"
+      # 運用モード (neco 2026-12-13): solo = ソロモード (個人プロダクト、トークン待ちなし) / org = 組織モード (既定)。今回はソロで動かす。
+      DISCUTERE_MODE: solo
+      # Gen5 ループ (ICE)。Voluptas を使わない間は Ingenium が感想スタックとして
+      # /persona-bridge/ai-playtest-reviews へ AI 試遊感想を直接積む。ソロモードではトークン無しの loopback 要求だけ受ける。
+      # 組織モードは DISCUTERE_PERSONA_BRIDGE_TOKEN を Vault に (SPEC-DI-AI-PLAYTEST-REVIEWS)。
+      # 積まれた感想で headless 議論を起こし、収束した結論を Concordia へ di:improvement_proposal として送る
+      # (SPEC-DI-PLAYTEST-PROPOSALS)。port 正本: Concordia/excubitor.catalog.yaml。
+      DISCUTERE_AUTOSEED_ENABLED: "true"
+      DISCUTERE_AUTOSEED_SOURCES: "playtest-voices"
+      DISCUTERE_MANAGEMENT_PROPOSALS_BASE_URL: http://127.0.0.1:11111
+      DISCUTERE_MANAGEMENT_PROPOSALS_PROJECT_CODE: ICE
+      # ゲームごとの送り先 (Ingenium の game_id → Concordia のプロジェクトコード)。Amicii も Gen5 ループに載せる (neco 2026-12-15)。
+      DISCUTERE_MANAGEMENT_PROPOSALS_PROJECTS: '{"ice":"ICE","september":"Amicii"}'
     # Discutere は Cernere 無しで単独起動する (neco 2026-10-13「Di は独立して動かせるようにして」、CLAUDE.md 認証モデル)。
     # 起動時の Cernere launch credential 発行 (cernere_launch_credentials + issuer secret) は持たない。
     # Cernere が止まっていると Excubitor の起動自体が失敗していたため。

@@ -45,6 +45,12 @@ struct KnowledgeGraphEntry {
 
 struct DiscutereConfig {
     std::string nodeEnv;
+    /**
+     * 運用モード (neco 2026-12-13)。`solo` = ソロモード (個人プロダクト: 個人ログインで API キーを使わず、トークン待ちなし)、
+     * `org` = 組織モード (API キー・トークン前提)。既定 `org`。env `DISCUTERE_MODE` > config `mode` > 既定。
+     * 不正値は警告して `org` (厳しい側) に倒す。今は AI 試遊感想の口 (SPEC-DI-AI-PLAYTEST-REVIEWS) の認証だけが見る。
+     */
+    std::string mode = "org";
     struct {
         std::string sharedSecret;
     } externalDiscussion;
@@ -202,6 +208,8 @@ struct DiscutereConfig {
     struct {
         std::string baseUrl;
         std::string projectCode;
+        /** game_id → Concordia のプロジェクトコード。載っていない game_id は projectCode に送る (SPEC-DI-PLAYTEST-PROPOSALS)。 */
+        std::map<std::string, std::string> projectsByGame;
     } managementProposals;
     struct {
         LlmBackend backend;

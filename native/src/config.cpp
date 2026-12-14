@@ -163,6 +163,23 @@ struct Loader {
         return string_array(file_value);
     }
 
+    /** env (JSON オブジェクトの文字列) → file オブジェクト の順で読む 文字列 → 文字列 の表。 文字列でない値・空のキーは捨てる。 */
+    static std::map<std::string, std::string> parse_string_map(const OptStr& env_value, const Json* file_value) {
+        std::map<std::string, std::string> out;
+        Json parsed;
+        const Json* source = file_value;
+        if (env_value && !str::trim(*env_value).empty()) {
+            parsed = Json::parse(*env_value, nullptr, false);
+            source = &parsed;
+        }
+        if (!source || !source->is_object()) return out;
+        for (const auto& [key, value] : source->items()) {
+            if (key.empty() || !value.is_string() || str::trim(value.get_ref<const std::string&>()).empty()) continue;
+            out[key] = str::trim(value.get_ref<const std::string&>());
+        }
+        return out;
+    }
+
     /** env (カンマ区切り) → file 配列 の順で読む文字列リスト (env が空白以外を含めば env を採る)。 */
     static std::vector<std::string> parse_csv_list(const OptStr& env_value, const Json* file_value) {
         if (env_value && !str::trim(*env_value).empty()) return split_csv(*env_value);
@@ -274,6 +291,16 @@ DiscutereConfig load_config(const LoadOptions& options) {
                                : "claude-cli";
 
     c.nodeEnv = L::pick(e("NODE_ENV"), nullptr, "development");
+    {
+        const std::string mode_raw = lower_for_match(str::trim(L::pick(e("DISCUTERE_MODE"), x.f({"mode"}), "org")));
+        if (mode_raw == "solo" || mode_raw == "org") {
+            c.mode = mode_raw;
+        } else {
+            // 認証を緩める設定なので、読めない値は厳しい側 (組織モード) に倒す。起動は止めない。
+            log::warn("[config] mode は solo か org — 不正な値のため org (組織モード) で動かす");
+            c.mode = "org";
+        }
+    }
     c.externalDiscussion.sharedSecret = e("DISCUTERE_EXTERNAL_DISCUSSION_SECRET").value_or("");
     c.glabConclusions.token = e("DISCUTERE_GLAB_CONCLUSIONS_TOKEN").value_or("");
 
@@ -450,6 +477,8 @@ DiscutereConfig load_config(const LoadOptions& options) {
         std::floor(L::pick_num(e("DISCUTERE_AUTOSEED_COOLDOWN_MS"), x.f({"autoSeed", "cooldownMs"}), 86'400'000)), 0.0, 2'592'000'000.0));
     c.managementProposals.baseUrl = L::pick_opt(e("DISCUTERE_MANAGEMENT_PROPOSALS_BASE_URL"), x.f({"managementProposals", "baseUrl"})).value_or("");
     c.managementProposals.projectCode = L::pick_opt(e("DISCUTERE_MANAGEMENT_PROPOSALS_PROJECT_CODE"), x.f({"managementProposals", "projectCode"})).value_or("");
+    c.managementProposals.projectsByGame =
+        L::parse_string_map(e("DISCUTERE_MANAGEMENT_PROPOSALS_PROJECTS"), x.f({"managementProposals", "projects"}));
 
     c.llm.anthropicApiKey = L::pick_opt(e("ANTHROPIC_API_KEY"), x.f({"llm", "anthropicApiKey"}));
     c.llm.model = L::pick_opt(e("ANTHROPIC_MODEL"), x.f({"llm", "model"}));
@@ -735,7 +764,8 @@ Json to_json(const DiscutereConfig& c) {
                          {"sources", strings(c.autoSeed.sources)},
                          {"minNewVoices", c.autoSeed.minNewVoices},
                          {"cooldownMs", c.autoSeed.cooldownMs}};
-    o["managementProposals"] = Json{{"baseUrl", c.managementProposals.baseUrl}, {"projectCode", c.managementProposals.projectCode}};
+    o["managementProposals"] = Json{{"baseUrl", c.managementProposals.baseUrl}, {"projectCode", c.managementProposals.projectCode},
+                                    {"projects", c.managementProposals.projectsByGame}};
 
     Json llm = Json::object();
     llm["backend"] = c.llm.backend;

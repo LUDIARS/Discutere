@@ -28,6 +28,11 @@ bool valid_project_code(const std::string& code) {
 
 } // namespace
 
+std::string proposal_project_for(const ProposalDestination& destination, const std::string& game_id) {
+    const auto found = destination.projectsByGame.find(game_id);
+    return found != destination.projectsByGame.end() ? found->second : destination.projectCode;
+}
+
 void ensure_proposal_outbox(sql::Database& db) {
     db.exec(R"SQL(CREATE TABLE IF NOT EXISTS playtest_proposal_outbox (
       gap_id TEXT PRIMARY KEY, target_key TEXT NOT NULL, summary TEXT NOT NULL, observed_at INTEGER NOT NULL,
@@ -53,12 +58,12 @@ void enqueue_playtest_proposal(sql::Database& db, const std::string& gap_id, con
 }
 
 void deliver_next_proposal(sql::Database& db, const ProposalDestination& destination, std::int64_t now, const ProposalFetch& fetch) {
-    const auto row = db.get(R"SQL(SELECT p.* FROM playtest_proposal_outbox p JOIN design_gaps g ON g.id = p.gap_id
+    const auto row = db.get(R"SQL(SELECT p.*, g.game_id AS gap_game_id FROM playtest_proposal_outbox p JOIN design_gaps g ON g.id = p.gap_id
        WHERE p.delivered_at IS NULL AND p.next_attempt_at <= ? AND g.status IN ('closed', 'converged')
        ORDER BY p.next_attempt_at, p.observed_at, p.gap_id LIMIT 1)SQL", {now});
     if (!row) return;
     const auto id = row->str("gap_id");
-    auto project = row->opt_str("project_code").value_or(destination.projectCode);
+    auto project = row->opt_str("project_code").value_or(proposal_project_for(destination, row->str("gap_game_id")));
     std::optional<std::string> error;
     if (destination.baseUrl.empty()) {
         error = "management_url_not_configured";

@@ -30,7 +30,17 @@ struct ImpressionBridgeRoutesOptions {
     /** 取込依存を用意して run を呼ぶ (テストで差し替える)。既定は active KG を開いて importer + 埋め込み。 */
     WithIngestFn withIngest;
     std::function<bool(const playtest::AiReview&)> saveAiReview;
+    /** 運用モード `solo` | `org` (既定 config.mode)。solo のときだけ AI 試遊感想の口がトークン無しの loopback 要求を受ける。 */
+    std::function<std::string()> mode;
 };
+
+/**
+ * `POST /persona-bridge/ai-playtest-reviews` のソロモードの受け入れ条件 (SPEC-DI-AI-PLAYTEST-REVIEWS)。
+ * モードの判定は呼び出し側 (ルート) が行う。組織モードではこの関数を使わず、常にトークンで確かめる。
+ * 固定トークンが空 (未設定)・Authorization ヘッダ無し・接続元が loopback・Host が localhost / 127.0.0.1 / [::1]・
+ * Origin が無いか要求と同じ origin、をすべて満たすときだけ true。それ以外は従来の authorize_bridge_request に回す。
+ */
+bool is_personal_loopback_review_request(const http::Request& req, const std::string& configured_token);
 
 /** 本番の取込 (active KG を開いて importer + 埋め込み)。 */
 void default_impression_ingest(const std::function<void(const persona_bridge::IngestDeps&)>& run);

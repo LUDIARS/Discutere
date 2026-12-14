@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#include "api/conclusion_publication_routes.hpp"
 #include "base/env.hpp"
 #include "base/log.hpp"
 #include "base/time.hpp"
@@ -12,6 +13,7 @@
 #include "flow/db/connection.hpp"
 #include "flow/learning_autocrawl.hpp"
 #include "flow/user_voices/runtime.hpp"
+#include "middleware/auth.hpp"
 #include "persona_bridge/bridge_auth.hpp"
 #include "playtest/voice_store.hpp"
 
@@ -64,6 +66,18 @@ http::Response no_store(http::Response r) {
 
 } // namespace
 
+bool is_personal_loopback_review_request(const http::Request& req, const std::string& configured_token) {
+    if (!configured_token.empty()) return false;          // トークンを設定したら loopback でも照合する
+    if (req.header("authorization")) return false;        // 付けてきた資格は今までどおり検証する (違えば 401)
+    if (!middleware::is_loopback_request(req)) return false;
+    // Cloudflare Tunnel 等は 127.0.0.1 から中継するので、接続元だけでなく Host も loopback に限る。
+    const auto url = request_url_parts(req);
+    if (!url || (url->hostname != "localhost" && url->hostname != "127.0.0.1" && url->hostname != "[::1]")) return false;
+    // 別サイトのブラウザから localhost へ送らせる要求を拒む (Origin があれば同一 origin だけ)。
+    const auto origin = req.header("origin");
+    return !origin || origin->empty() || *origin == url->origin;
+}
+
 http::Router create_impression_bridge_routes(ImpressionBridgeRoutesOptions options) {
     if (!options.token) options.token = [] { return env::get("DISCUTERE_PERSONA_BRIDGE_TOKEN").value_or(""); };
     if (!options.serviceAudience) options.serviceAudience = [] { return env::get("CERNERE_PROJECT_STORAGE_SLUG").value_or(""); };
@@ -73,6 +87,7 @@ http::Router create_impression_bridge_routes(ImpressionBridgeRoutesOptions optio
         options.loadServiceTokenKeys = default_loader;
     }
     if (!options.now) options.now = [] { return time::now_ms(); };
+    if (!options.mode) options.mode = [] { return config::get_config().mode; };
     if (!options.withIngest) options.withIngest = default_impression_ingest;
     if (!options.saveAiReview) options.saveAiReview = [](const playtest::AiReview& review) {
         return playtest::save_ai_review(*flow::db::get_flow_db(), review);
@@ -81,9 +96,14 @@ http::Router create_impression_bridge_routes(ImpressionBridgeRoutesOptions optio
 
     http::Router routes;
     routes.post("/persona-bridge/ai-playtest-reviews", [opts](http::Request& req) {
-        const auto auth = persona_bridge::authorize_bridge_request(
-            req.header("authorization"), {opts->token, opts->serviceAudience, opts->loadServiceTokenKeys, opts->now, "ai-playtest-bridge"});
-        if (!auth.ok) return no_store(http::Response::json(Json{{"ok", false}, {"error", auth.error}}, auth.status));
+        // ソロモード (SPEC-DI-AI-PLAYTEST-REVIEWS): トークン未設定なら同じ PC からのトークン無し要求だけ受ける。
+        // 組織モード (既定) は常にトークン (または service token) で確かめる。安い判定を先に見て、mode は必要なときだけ読む。
+        const bool solo_local = is_personal_loopback_review_request(req, opts->token()) && opts->mode() == "solo";
+        if (!solo_local) {
+            const auto auth = persona_bridge::authorize_bridge_request(
+                req.header("authorization"), {opts->token, opts->serviceAudience, opts->loadServiceTokenKeys, opts->now, "ai-playtest-bridge"});
+            if (!auth.ok) return no_store(http::Response::json(Json{{"ok", false}, {"error", auth.error}}, auth.status));
+        }
         const auto body = req.json(JsonLimits{playtest::review_body_limit, 6'000, 8});
         const auto key = req.header("idempotency-key");
         const auto review = body && key ? playtest::parse_ai_review(*body, *key) : std::nullopt;
@@ -99,6 +119,8 @@ http::Router create_impression_bridge_routes(ImpressionBridgeRoutesOptions optio
     routes.post(
         "/persona-bridge/impressions",
         [opts](http::Request& req) {
+            // 人の感想 (Voluptas) の口はソロモードでも loopback 例外を設けない: 匿名の声が KG・RAG・ペルソナ統計へ入るので、
+            // 送り手は常に service token か固定トークンで確かめる (AI 試遊の口だけを緩める)。
             const auto auth = persona_bridge::authorize_bridge_request(
                 req.header("authorization"),
                 persona_bridge::BridgeAuthOptions{opts->token, opts->serviceAudience, opts->loadServiceTokenKeys, opts->now, "impression-bridge"});

@@ -131,6 +131,53 @@ TEST_CASE("境界: config ファイルの上限ちょうど・上限+1・壊れ�
     CHECK(dir.ok);
 }
 
+TEST_CASE("mode: env DISCUTERE_MODE > config の mode > 既定 org、不正値は org") {
+    log::set_console_enabled(false);
+    auto mode_of = [](const std::map<std::string, std::string>& env, const std::optional<std::string>& file_text) {
+        const std::string dir = make_temp_dir();
+        if (file_text) CHECK(fs::write_file_atomic(fs::join(dir, "c.json"), *file_text));
+        config::LoadOptions o;
+        auto e = env;
+        e["DISCUTERE_CONFIG"] = "./c.json";
+        o.env = e;
+        o.cwd = dir;
+        const std::string mode = config::load_config(o).mode;
+        std::filesystem::remove_all(fs::to_path(dir));
+        return mode;
+    };
+    CHECK_EQ(mode_of({}, std::nullopt), std::string("org"));                                     // 既定
+    CHECK_EQ(mode_of({}, std::string(R"({"mode":"solo"})")), std::string("solo"));                 // config
+    CHECK_EQ(mode_of({{"DISCUTERE_MODE", "org"}}, std::string(R"({"mode":"solo"})")), std::string("org"));  // env が勝つ
+    CHECK_EQ(mode_of({{"DISCUTERE_MODE", "solo"}}, std::string(R"({"mode":"org"})")), std::string("solo"));
+    CHECK_EQ(mode_of({{"DISCUTERE_MODE", " SOLO "}}, std::nullopt), std::string("solo"));          // 大小・前後空白は許す
+    CHECK_EQ(mode_of({{"DISCUTERE_MODE", ""}}, std::string(R"({"mode":"solo"})")), std::string("solo"));  // 空の env は未設定
+    CHECK_EQ(mode_of({{"DISCUTERE_MODE", "personal"}}, std::nullopt), std::string("org"));        // 不正値は組織モード
+    CHECK_EQ(mode_of({}, std::string(R"({"mode":"team"})")), std::string("org"));
+    CHECK_EQ(mode_of({}, std::string(R"({"mode":true})")), std::string("org"));                   // 文字列でなければ既定
+}
+
+TEST_CASE("managementProposals.projects: env の JSON > config のオブジェクト、文字列でない値は捨てる") {
+    log::set_console_enabled(false);
+    auto projects_of = [](const std::map<std::string, std::string>& env, const std::optional<std::string>& file_text) {
+        const std::string dir = make_temp_dir();
+        if (file_text) CHECK(fs::write_file_atomic(fs::join(dir, "c.json"), *file_text));
+        config::LoadOptions o;
+        auto e = env;
+        e["DISCUTERE_CONFIG"] = "./c.json";
+        o.env = e;
+        o.cwd = dir;
+        const auto projects = config::load_config(o).managementProposals.projectsByGame;
+        std::filesystem::remove_all(fs::to_path(dir));
+        return projects;
+    };
+    using Map = std::map<std::string, std::string>;
+    CHECK(projects_of({}, std::nullopt).empty());
+    CHECK((projects_of({}, std::string(R"({"managementProposals":{"projects":{"ice":"ICE"}}})")) == Map{{"ice", "ICE"}}));
+    CHECK((projects_of({{"DISCUTERE_MANAGEMENT_PROPOSALS_PROJECTS", R"({"ice":"ICE","september":" Amicii ","bad":1,"":"X","empty":""})"}},
+                       std::string(R"({"managementProposals":{"projects":{"other":"O"}}})")) == Map{{"ice", "ICE"}, {"september", "Amicii"}}));
+    CHECK(projects_of({{"DISCUTERE_MANAGEMENT_PROPOSALS_PROJECTS", "not json"}}, std::nullopt).empty());
+}
+
 TEST_CASE("get_config はキャッシュし、reset で読み直す") {
     env::set_for_test("DISCUTERE_CONFIG", "./__no_such_config__.json");
     env::set_for_test("DISCATIER_WORKSPACE", "ws-a");

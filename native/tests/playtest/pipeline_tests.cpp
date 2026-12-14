@@ -100,6 +100,107 @@ TEST_CASE("AI review route authenticates, returns an idempotent receipt, and iso
     CHECK_EQ(paper, "# 議論ペーパー");
 }
 
+namespace {
+
+// AI 試遊感想の口を、モードとトークンを変えながら叩く (SPEC-DI-AI-PLAYTEST-REVIEWS のソロ / 組織モード)。
+struct ModeBridge {
+    std::string mode;
+    std::string token;  // 既定は未設定
+    int saved = 0;
+    int modeReads = 0;
+    http::Router api;
+    explicit ModeBridge(std::string m) : mode(std::move(m)) {
+        api::ImpressionBridgeRoutesOptions options;
+        options.token = [this] { return token; };
+        options.mode = [this] {
+            ++modeReads;
+            return mode;
+        };
+        options.loadServiceTokenKeys = [] { return std::vector<cernere_service_token::Ed25519PublicKey>{}; };
+        options.saveAiReview = [this](const AiReview&) { return ++saved == 1; };
+        options.withIngest = [](const std::function<void(const persona_bridge::IngestDeps&)>&) {};
+        api.mount("/api", api::create_impression_bridge_routes(options));
+    }
+    struct Req {
+        std::string remote = "127.0.0.1";
+        std::string host = "127.0.0.1:3110";
+        std::optional<std::string> auth;
+        std::optional<std::string> origin;
+        std::string path = "/api/persona-bridge/ai-playtest-reviews";
+    };
+    http::Response send(const Req& r) {
+        http::Request req;
+        req.method = "POST";
+        req.target = req.path = r.path;
+        req.remote_address = r.remote;
+        if (!r.host.empty()) req.headers.set("host", r.host);
+        req.headers.set("content-type", "application/json");
+        if (r.auth) req.headers.set("authorization", *r.auth);
+        if (r.origin) req.headers.set("origin", *r.origin);
+        req.headers.set("idempotency-key", "run:1");
+        req.body = r.path.find("impressions") != std::string::npos ? std::string(R"({"impressions":[]})") : json_stringify(review());
+        return api.handle(req);
+    }
+};
+
+} // namespace
+
+TEST_CASE("ソロモード: トークン未設定なら loopback のトークン無し要求だけ AI 試遊感想を受ける") {
+    ModeBridge b("solo");
+    using R = ModeBridge::Req;
+    // 受ける: IPv4 / IPv6 / IPv4-mapped の loopback、Host は 127.0.0.1 / localhost / [::1]、同一 origin。
+    CHECK_EQ(b.send(R{}).status, 201);
+    CHECK_EQ(b.send(R{"::1", "[::1]:3110"}).status, 200);
+    CHECK_EQ(b.send(R{"::ffff:127.0.0.1", "localhost:3110"}).status, 200);
+    CHECK_EQ(b.send(R{.origin = "http://127.0.0.1:3110"}).status, 200);
+    CHECK_EQ(b.saved, 4);
+    // 外へは開かない: loopback 以外・接続元不明・トンネル越し (Host が公開名)・Host 無し・別サイトの Origin。
+    CHECK_EQ(b.send(R{"203.0.113.5"}).status, 503);
+    CHECK_EQ(b.send(R{""}).status, 503);
+    CHECK_EQ(b.send(R{.host = "discutere.example.com"}).status, 503);
+    CHECK_EQ(b.send(R{.host = ""}).status, 503);
+    CHECK_EQ(b.send(R{.origin = "https://evil.example"}).status, 503);
+    // Authorization を付けてきたら今までどおり検証する (トークン未設定なら 503)。
+    CHECK_EQ(b.send(R{.auth = "Bearer wrong"}).status, 503);
+    CHECK_EQ(b.send(R{.auth = ""}).status, 503);
+    CHECK_EQ(b.saved, 4);
+    // 人の感想の口はソロモードでも変えない: loopback・トークン無しでも 503。
+    CHECK_EQ(b.send(R{.path = "/api/persona-bridge/impressions"}).status, 503);
+    // トークンを設定したら loopback でもトークン必須、違えば 401、合えば通る。
+    b.token = std::string(40, 't');
+    CHECK_EQ(b.send(R{}).status, 401);
+    CHECK_EQ(b.send(R{.auth = "Bearer wrong"}).status, 401);
+    CHECK_EQ(b.send(R{.auth = "Bearer " + b.token}).status, 200);
+    // 短いトークン (設定済みだが 32 文字未満) はソロモードの例外に当たらない (今までどおり 503)。
+    b.token = "short";
+    CHECK_EQ(b.send(R{}).status, 503);
+    CHECK_EQ(b.saved, 5);
+}
+
+TEST_CASE("組織モード: loopback・トークン無しでも 503、トークンが合えば通る (前の挙動のまま)") {
+    for (const char* mode : {"org", ""}) {  // "" = 不明なモード値。solo 以外は組織モードとして扱う
+        ModeBridge b(mode);
+        using R = ModeBridge::Req;
+        CHECK_EQ(b.send(R{}).status, 503);
+        CHECK_EQ(b.send(R{"::1", "[::1]:3110"}).status, 503);
+        CHECK_EQ(b.send(R{"203.0.113.5"}).status, 503);
+        CHECK_EQ(b.send(R{.auth = "Bearer wrong"}).status, 503);
+        CHECK_EQ(b.send(R{.path = "/api/persona-bridge/impressions"}).status, 503);
+        CHECK_EQ(b.saved, 0);
+        b.token = std::string(40, 't');
+        CHECK_EQ(b.send(R{}).status, 401);
+        CHECK_EQ(b.send(R{.auth = "Bearer wrong"}).status, 401);
+        CHECK_EQ(b.send(R{.auth = "Bearer " + b.token}).status, 201);
+        CHECK_EQ(b.saved, 1);
+    }
+    // トークンを設定している・loopback でないときは mode を読まずに済ませる。
+    ModeBridge b("org");
+    b.token = std::string(40, 't');
+    b.send(ModeBridge::Req{.auth = "Bearer " + b.token});
+    b.send(ModeBridge::Req{"203.0.113.5"});
+    CHECK_EQ(b.modeReads, 0);
+}
+
 TEST_CASE("playtest seed uses fresh human and AI voices once, respects cooldown, and leaves other games separate") {
     Voices voices;
     test::TempDir tmp;
@@ -171,6 +272,38 @@ TEST_CASE("proposal outbox waits for convergence and retries timeout or missing 
     CHECK((payload == Json{{"event_key", "di:proposal:gap-1"}, {"source", "di"}, {"kind", "improvement_proposal"},
                            {"project_code", "Bt"}, {"target_key", "bestia"}, {"origin", "ai"}, {"summary", "改善する"}, {"observed_at", 500}}));
     CHECK_EQ(db->get("SELECT delivered_at FROM playtest_proposal_outbox")->i64("delivered_at"), 120'500);
+}
+
+TEST_CASE("proposal outbox routes each game to its own Concordia project and falls back to the default") {
+    const ProposalDestination destination{"http://127.0.0.1:11111", "Fallback", {{"ice", "ICE"}, {"september", "Amicii"}}};
+    CHECK_EQ(proposal_project_for(destination, "ice"), std::string("ICE"));
+    CHECK_EQ(proposal_project_for(destination, "september"), std::string("Amicii"));
+    CHECK_EQ(proposal_project_for(destination, "bestia"), std::string("Fallback"));
+    CHECK_EQ(proposal_project_for({destination.baseUrl, ""}, "ice"), std::string(""));
+
+    const auto db = sql::Database::open(":memory:");
+    db->exec("CREATE TABLE design_gaps (id TEXT PRIMARY KEY, game_id TEXT, evidence_json TEXT, status TEXT)");
+    db->run("INSERT INTO design_gaps VALUES (?, ?, ?, ?)", {"gap-a", "september", R"({"source":"auto:playtest-voices"})", "closed"});
+    db->run("INSERT INTO design_gaps VALUES (?, ?, ?, ?)", {"gap-b", "ice", R"({"source":"auto:playtest-voices"})", "closed"});
+    ensure_proposal_outbox(*db);
+    enqueue_playtest_proposal(*db, "gap-a", "ロビーを短くする", 500);
+    enqueue_playtest_proposal(*db, "gap-b", "話者名を出す", 501);
+    std::vector<std::string> projects;
+    const ProposalFetch wire = [&](const http::ClientRequest& req) {
+        projects.push_back(parse_json_or_throw(req.body).at("project_code").get<std::string>());
+        http::ClientResponse r;
+        r.transport_ok = true;
+        r.status = 201;
+        r.body = R"({"event":{},"created":true})";
+        return r;
+    };
+    deliver_next_proposal(*db, destination, 1'000, wire);
+    deliver_next_proposal(*db, destination, 1'000, wire);
+    CHECK_EQ(projects.size(), 2u);
+    CHECK_EQ(projects[0], std::string("Amicii"));
+    CHECK_EQ(projects[1], std::string("ICE"));
+    // 送った先は凍結される (表を変えても再送は同じプロジェクト)。
+    CHECK_EQ(db->get("SELECT project_code FROM playtest_proposal_outbox WHERE gap_id = 'gap-a'")->str("project_code"), "Amicii");
 }
 
 int main() { return di::test::run_all(); }

@@ -1,5 +1,7 @@
 {
   "$comment": "Discutere サービス固有 config の例。`discutere.config.json` にコピーして使う (DISCUTERE_CONFIG で別パス指定可)。優先順: default < このファイル < env。秘密情報 (bot token / API key) は env での上書きを推奨。",
+  "$comment_mode": "運用モード。solo = ソロモード (個人プロダクト: AI 試遊感想の口はトークン未設定ならトークン無しの loopback 要求だけ受ける) / org = 組織モード (トークン必須)。既定 org。不正値は org。env DISCUTERE_MODE で上書き可 (spec/feature/flow/ai-playtest-reviews.md)。",
+  "mode": "org",
   "server": {
     "port": 3100,
     "$comment_host": "HTTP bind アドレス。既定 127.0.0.1 (loopback only)。Cloudflare Tunnel は同一ホストから 127.0.0.1 に繋ぐので loopback で足りる。LAN/別コンテナ越しに受ける必要がある時だけ 0.0.0.0 等に。env BACKEND_HOST で上書き可。",
@@ -134,7 +136,8 @@
   },
   "managementProposals": {
     "baseUrl": "",
-    "projectCode": ""
+    "projectCode": "",
+    "projects": {}
   },
   "personaEngine": {
     "dbPath": "./data/persona-engine.db",
