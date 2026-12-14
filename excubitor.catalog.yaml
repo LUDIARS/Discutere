@@ -48,7 +48,7 @@ services:
       DISCUTERE_MANAGEMENT_PROPOSALS_BASE_URL: http://127.0.0.1:11111
       DISCUTERE_MANAGEMENT_PROPOSALS_PROJECT_CODE: ICE
       # ゲームごとの送り先 (Ingenium の game_id → Concordia のプロジェクトコード)。Amicii も Gen5 ループに載せる (neco 2026-12-15)。
-      DISCUTERE_MANAGEMENT_PROPOSALS_PROJECTS: '{"ice":"ICE","september":"Amicii"}'
+      DISCUTERE_MANAGEMENT_PROPOSALS_PROJECTS: '{"ice":"ICE","amicii":"Amicii"}'
     # Discutere は Cernere 無しで単独起動する (neco 2026-10-13「Di は独立して動かせるようにして」、CLAUDE.md 認証モデル)。
     # 起動時の Cernere launch credential 発行 (cernere_launch_credentials + issuer secret) は持たない。
     # Cernere が止まっていると Excubitor の起動自体が失敗していたため。
