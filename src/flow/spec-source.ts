@@ -132,11 +132,33 @@ function isHtmlExt(filePath: string): boolean {
 
 // ── PDF / DOCX 抽出 ─────────────────────────────────────────────────────────
 
-/** 実 pdf-parse をロードする (createRequire で CJS 読込)。 */
+/** pdf-parse 2.x の PDFParse クラス (必要な分だけ)。 */
+interface PdfParseV2 {
+  getText(): Promise<{ text: string }>;
+  destroy(): Promise<void>;
+}
+type PdfParseV2Ctor = new (options: { data: Uint8Array }) => PdfParseV2;
+
+/**
+ * 実 pdf-parse をロードする (createRequire で CJS 読込)。package.json は 2.x (PDFParse クラス) を入れるので、
+ * 2.x はクラスを関数に包んで返す。1.x の関数 export も受ける。
+ */
 function loadPdfParse(): PdfExtractor {
   const r = createRequire(import.meta.url);
-  const mod = r("pdf-parse") as { default?: PdfExtractor } | PdfExtractor;
+  const mod = r("pdf-parse") as { default?: PdfExtractor; PDFParse?: PdfParseV2Ctor } | PdfExtractor;
   if (typeof mod === "function") return mod;
+  const PDFParse = (mod as { PDFParse?: PdfParseV2Ctor }).PDFParse;
+  if (typeof PDFParse === "function") {
+    return async (buf: Buffer) => {
+      const parser = new PDFParse({ data: new Uint8Array(buf) });
+      try {
+        const result = await parser.getText();
+        return { text: result.text };
+      } finally {
+        await parser.destroy();
+      }
+    };
+  }
   if (mod && typeof (mod as { default?: PdfExtractor }).default === "function") {
     return (mod as { default: PdfExtractor }).default;
   }

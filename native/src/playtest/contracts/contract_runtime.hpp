@@ -356,6 +356,7 @@ inline Context with(Context context, const char* phase, const std::string* reaso
 template <class Pre, class... Args>
 std::optional<std::string> check_pre(const Pre& pre, const Context& context, Args&... args) {
   if constexpr (std::is_same_v<Pre, NoPredicate>) {
+    ((void)args, ...);  // MSVC は捨てた分岐の引数を C4100 (未使用) と警告するため
     return std::nullopt;
   } else {
     try {

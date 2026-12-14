@@ -32,7 +32,17 @@ TEST_CASE("startup guard (run.ts)") {
         CHECK(str::contains(e.what(), "DISCUTERE_DISCORD_BOT_TOKEN"));
     }
     assert_startup_health(make("production", std::string("fake-token-value"), {}), w);
-    CHECK(warns.size() == 1 && str::contains(warns[0], "adminIds") && str::contains(warns[0], "全 deny"));
+    // adminIds も requesterIds も空: admin コマンドの全 deny と、議論の依頼の全員拒否の 2 件
+    CHECK(warns.size() == 2 && str::contains(warns[0], "adminIds") && str::contains(warns[0], "全 deny"));
+    CHECK(warns.size() == 2 && str::contains(warns[1], "requesterIds") && str::contains(warns[1], "全員拒否"));
+    warns.clear();
+    // requesterIds だけあれば依頼は受けられるので、警告は adminIds の 1 件だけ
+    {
+        auto c = make("production", std::string("fake-token-value"), {});
+        c.discord.requesterIds = {"r"};
+        assert_startup_health(c, w);
+    }
+    CHECK(warns.size() == 1 && str::contains(warns[0], "adminIds"));
     warns.clear();
     assert_startup_health(make("production", std::string("fake-token-value"), {"a"}, "mock"), w);
     CHECK(warns.size() == 1 && str::contains(warns[0], "mock"));
