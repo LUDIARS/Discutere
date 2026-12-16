@@ -2,27 +2,49 @@
 
 [English](README.md) · [![CI](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml)
 
-Discutere はゲーム設計の議論を支援するツールです。設計者が狙った体験とプレイヤーの感想を比べ、ずれが生じた理由を検証可能な仮説にまとめます。
+Discutere はゲーム設計の議論を支援するツール。設計意図とプレイヤーのフィードバックを比較し、想定と実際のプレイ体験が異なる原因を検証する。
 
 ## 機能一覧
 
-ローカルの資料は CLI で操作できます。議論や管理の機能は、選んだ連携先と権限に応じて利用できます。
-
-| 目的 | できること |
+| 機能 | 内容 |
 | --- | --- |
-| 設計を点検する | ルールの矛盾や、ステージの配置からプレイヤーが技能を学べるかを調べます。 |
-| 議論を進める | 議題を指定して討論を始め、進行中の議論や未解決の課題を確認します。 |
-| 仮説を検証する | ずれの理由を提案し、論理やプレイヤーの感情に照らして検証した後、採用または棄却します。 |
-| 判断の根拠をたどる | 結論を一覧し、特定の課題について結論に至った議論を読み返します。 |
-| ゲームの知識を整理する | Markdown を取り込み、ゲームの仕組みを一覧し、仮説や課題の根拠を書き出します。 |
-| サービスを運用する | キューとエンジンの状態を確認し、自走ルールの停止や、設定済みの S3 へのバックアップを行います。 |
+| 設計チェック | ゲームルールの矛盾や、ステージの配置と要求スキルの整合性をチェックする。 |
+| Discord で議論する | スラッシュコマンドで議題を指定し、チャンネル内で議論を開始する。 |
+| 議論の管理 | キューから進行中の議論、未解決の課題、検証待ちの仮説を確認する。 |
+| 仮説の検証 | 仮説を論理面やプレイヤーの反応から検証し、採用または棄却する。 |
+| 結論のレビュー | 結論を一覧表示し、課題ごとに議論のログと判断の根拠を確認する。 |
+| データの入出力 | Markdown をインポートし、ゲームメカニクスを一覧表示する。仮説や課題の根拠を Markdown 形式でエクスポートする。 |
+| 運用管理 | 議論キューとエンジンの状態を確認する。ルールの自動実行を停止・再開し、設定済みの S3 バケットにデータをバックアップする。 |
+
+議論と管理機能の利用範囲は、連携先とユーザー権限によって決まる。
 
 [機能ガイド](docs/features.ja.md) · [CLI コマンド](docs/commands.ja.md) · [HTTP API](docs/api.ja.md)
 
 ## セットアップ
 
-[Node.js の CLI でサンプルを試す](docs/setup.ja.md)ところから始められます。資料の取り込みやモックデモには、サーバーの起動、Discord アカウント、モデルの認証情報は不要です。チャット操作と常駐サーバーの本番起動条件は[Discord 連携](docs/discord.ja.md)を参照してください。
+[Node.js の CLI](docs/setup.ja.md) でサンプルデータをインポートし、モックデモを実行する。サーバーの起動、Discord アカウント、モデルの認証情報は不要。
+
+チャット機能の設定と常駐サーバーの本番起動条件は [Discord 連携](docs/discord.ja.md)を参照。
 
 [設計と構成](docs/design.ja.md) · [検証と復旧](docs/spec-fragments.ja.md) · [バックアップの復元](docs/spec-fragments.ja.md#バックアップの復元)
 
-ライセンスは MIT です。
+## 依存・連携リポジトリ
+
+| リポジトリ | 区分 | 用途 |
+| --- | --- | --- |
+| [Lapilli](https://github.com/LUDIARS/Lapilli) | サブモジュール | LLM 呼び出しと感情分析の共通ライブラリ |
+| [Canalis](https://github.com/LUDIARS/Canalis) | サブモジュール | Notion ページなどの外部データ取得 |
+| [Fundamentum](https://github.com/LUDIARS/Fundamentum) | サブモジュール | 議論データのエクスポート |
+| [Vestigium](https://github.com/LUDIARS/Vestigium) | サブモジュール | ログ管理用のサブモジュール。CI で取得 |
+| [Lorica](https://github.com/LUDIARS/Lorica) | サブモジュール | C++ ビルドのセキュリティチェック |
+| [AIFormat](https://github.com/LUDIARS/AIFormat) | CI | CI の共通チェック |
+| [Excubitor](https://github.com/LUDIARS/Excubitor) | 連携 | サービスの起動と環境変数の管理 |
+| [Cernere](https://github.com/LUDIARS/Cernere) | 連携 | サービス間認証 |
+| [Histrio](https://github.com/LUDIARS/Histrio) | 連携 | ペルソナのテンプレート登録と参照 |
+| [Volputas](https://github.com/LUDIARS/Volputas) | 連携 | プレイヤーのフィードバック取得（サービス名は Voluptas） |
+| Ingenium | 連携 | AI プレイテストの結果を受信 |
+| [Concordia](https://github.com/LUDIARS/Concordia) | 連携 | 議論の結論を改善案として送信 |
+
+## ライセンス
+
+MIT

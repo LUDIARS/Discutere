@@ -4,7 +4,7 @@
 
 ## Local CLI
 
-Start in the root of a fresh checkout with Git, Node.js 24.14.1 (from `.nvmrc`) and npm. Use a disposable workspace because the import writes to the local database. No Discord configuration, running server or private Lorica checkout is needed for these steps.
+Start in the root of a fresh checkout with Git, Node.js 24.14.1 (from `.nvmrc`) and npm. Use a disposable workspace because the import writes to the local database. No Discord configuration, running server or Lorica checkout is needed for these steps.
 
 ```sh
 git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum
@@ -27,7 +27,7 @@ Look for Hollow Knight, three mechanics and two aesthetics. The demo uses a mock
 
 ## Native server
 
-For the C++20 server, add a C compiler, a C++20 compiler, CMake 3.24 or later, Ninja, OpenSSL 3 development files and access to private Lorica. The first build fetches dependencies.
+For the C++20 server, add a C compiler, a C++20 compiler, CMake 3.24 or later, Ninja, OpenSSL 3 development files and access to Lorica. The first build fetches dependencies.
 
 ```sh
 git submodule update --init --recursive lib/lorica lib/lapilli lib/canalis
