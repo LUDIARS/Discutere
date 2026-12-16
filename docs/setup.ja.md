@@ -2,41 +2,42 @@
 
 [概要](../README.ja.md) · [English](setup.md)
 
-## ローカルの CLI
+## GitHub Releases から導入
 
-Git、Node.js 24.14.1（`.nvmrc` の指定）、npm を用意する。インポート時にデータベースに書き込むため、新しい検証用コピーのルートで実行する。Discord の設定、サーバーの起動、Lorica は不要だ。
+[リリース一覧](https://github.com/LUDIARS/Discutere/releases)から対象バージョンを選び、Assets に利用する OS と CPU に対応したバイナリがあるか確認する。配布パッケージがある場合はダウンロードし、リリースノートに従って展開・起動する。
 
-```sh
-git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum
-npm run setup:submodules -- --skip-git-update
-npm ci
-npm run check:sentiment-assets
-npm run typecheck
-npm run build
-```
+v1.1.0 に添付バイナリはない。GitHub が自動生成する Source code には実行ファイルやサブモジュールの内容が含まれない。現行のサーバーを使う場合は以下の手順でリポジトリをクローンする。
+
+## CMake でビルド
+
+Git、CMake 3.24 以上、Ninja、C コンパイラー、C++20 対応コンパイラー、OpenSSL 3 の開発ファイルを用意する。初回の構成時に依存ライブラリをダウンロードする。既にクローン済みの場合はリポジトリのルートで3行目から実行する。
 
 ```sh
-npm run crawl -- import data/games/sample-hollow-knight.md
-npm run crawl -- list
-npm run persona-demo
-```
-
-tsx が IPC パイプを開けない場合は [Node.js からの実行方法](commands.ja.md)を参照する。
-
-Hollow Knight のメカニクスが3件、プレイヤー体験の要素が2件表示されることを確認する。デモはモックを使用するため、正常終了しても仮説が生成されない場合がある。テストやエクスポートは [CLI コマンド一覧](commands.ja.md)を参照する。
-
-## 常駐サーバー
-
-C コンパイラー、C++20 対応コンパイラー、CMake 3.24 以上、Ninja、OpenSSL 3 の開発ファイル、Lorica へのアクセス権を追加で用意する。初回ビルドでは依存関係を取得する。
-
-```sh
+git clone https://github.com/LUDIARS/Discutere.git
+cd Discutere
 git submodule update --init --recursive lib/lorica lib/lapilli lib/canalis
 cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build native/build -j2
 ctest --test-dir native/build --output-on-failure
 ```
 
-ローカル開発ではリポジトリのルートから `./native/build/bin/discutere-server` を起動し、[稼働状態](api.ja.md)を確認する。開発時に Bot トークンがなければ Gateway 接続を省略する。本番環境では起動時に Bot トークンが必要だ。デプロイ前に [Discord 連携](discord.ja.md)を確認する。ネイティブ版は Node.js 向けの CI とは別に CTest でチェックする。
+## 起動とヘルスチェック
+
+ビルド後、リポジトリのルートから起動する。
+
+```sh
+./native/build/bin/discutere-server
+```
+
+別のターミナルから [HTTP API](api.ja.md) のヘルスチェックを実行する。以下はデフォルトの接続先。
+
+```sh
+curl -fsS http://127.0.0.1:3110/health
+```
+
+正常時は `{"status":"ok","service":"discutere"}` が返る。ローカル開発では Bot トークンがなければ Gateway 接続をスキップする。本番起動時はトークンが必須。[Discord 連携](discord.ja.md)を参照。
+
+PDF・DOCX のテキスト抽出やバックアップのアーカイブ作成には別プロセスが必要。[補助ツールのセットアップ](commands.ja.md)を参照。
 
 ## 設定
 

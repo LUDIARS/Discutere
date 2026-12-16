@@ -4,7 +4,7 @@
 
 ## Before deployment
 
-- Compare the output of the [local CLI](commands.md) with the intended [server](setup.md) workflow using disposable data. The Node.js tests do not establish native parity.
+- Compare the output of the [local CLI](commands.md) with the intended [server](setup.md) workflow using disposable data. Run CTest against the native build.
 - Check source permissions and provenance before importing third-party material. Keep external collection disabled in local tests.
 - Verify the target bucket, prefix and workspace before uploading a backup. Archive tests exercise local files only.
 

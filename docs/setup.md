@@ -2,41 +2,42 @@
 
 [Overview](../README.md) · [日本語](setup.ja.md)
 
-## Local CLI
+## Install from GitHub Releases
 
-Start in the root of a fresh checkout with Git, Node.js 24.14.1 (from `.nvmrc`) and npm. Use a disposable workspace because the import writes to the local database. No Discord configuration, running server or Lorica checkout is needed for these steps.
+Choose a version on [GitHub Releases](https://github.com/LUDIARS/Discutere/releases). Under Assets, look for a binary matching your OS and CPU. If available, download it and follow that release’s instructions to unpack and start the server.
 
-```sh
-git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum
-npm run setup:submodules -- --skip-git-update
-npm ci
-npm run check:sentiment-assets
-npm run typecheck
-npm run build
-```
+Version 1.1.0 has no attached binaries. GitHub’s automatic source archives contain neither the executable nor submodule contents. To run the current server, clone the repository as shown below.
+
+## Build with CMake
+
+Install Git, CMake 3.24 or later, Ninja, a C compiler, a C++20 compiler and OpenSSL 3 development files. The first configure step downloads dependencies. If you already have a clone, start at the third line from the repository root.
 
 ```sh
-npm run crawl -- import data/games/sample-hollow-knight.md
-npm run crawl -- list
-npm run persona-demo
-```
-
-If tsx cannot open its IPC pipe, see the [Node.js invocation](commands.md).
-
-Look for Hollow Knight, three mechanics and two aesthetics. The demo uses a mock model. A completed run may produce no hypotheses. See [CLI commands](commands.md) for tests and exports.
-
-## Native server
-
-For the C++20 server, add a C compiler, a C++20 compiler, CMake 3.24 or later, Ninja, OpenSSL 3 development files and access to Lorica. The first build fetches dependencies.
-
-```sh
+git clone https://github.com/LUDIARS/Discutere.git
+cd Discutere
 git submodule update --init --recursive lib/lorica lib/lapilli lib/canalis
 cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build native/build -j2
 ctest --test-dir native/build --output-on-failure
 ```
 
-For local development, run `./native/build/bin/discutere-server` from the repository root and check [service health](api.md). Without a bot token the development server skips the Gateway. The current production startup guard requires a token. See [Discord integration](discord.md) before deployment. CTest covers the native build separately from the Node.js CI checks.
+## Start and check the server
+
+After building, run the executable from the repository root.
+
+```sh
+./native/build/bin/discutere-server
+```
+
+From a second terminal, check the [HTTP API](api.md) at the default address.
+
+```sh
+curl -fsS http://127.0.0.1:3110/health
+```
+
+Expect `{"status":"ok","service":"discutere"}`. In development the server skips the Gateway when no bot token is configured. Production startup requires a token. See [Discord integration](discord.md).
+
+PDF and DOCX extraction and backup archive creation use separate processes. See [optional tool setup](commands.md).
 
 ## Configuration
 

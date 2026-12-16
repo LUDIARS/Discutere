@@ -1,8 +1,23 @@
-# CLI commands
+# Optional tools and CLI commands
 
 [Overview](../README.md) · [日本語](commands.ja.md)
 
-After [setup](setup.md), run these commands from the repository root. Replace `<id>` with a record ID before running an export. Use test data for imports and demos.
+## Optional tool setup
+
+The repository CLI and the document and archive sidecars use Node.js. For these features, install Git, the Node.js version in `.nvmrc` and npm. Run the following from the repository root.
+
+```sh
+git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum
+npm run setup:submodules -- --skip-git-update
+npm ci
+npm run check:sentiment-assets
+npm run typecheck
+npm run build
+```
+
+## CLI
+
+Run these commands from the repository root. See [server setup](setup.md) for the native build. Replace `<id>` with a record ID before running an export. Use test data for imports and demos.
 
 | Command | Purpose |
 | --- | --- |

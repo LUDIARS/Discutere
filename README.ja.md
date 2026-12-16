@@ -18,13 +18,14 @@ Discutere はゲーム設計の議論を支援するツール。設計意図と�
 
 議論と管理機能の利用範囲は、連携先とユーザー権限によって決まる。
 
-[機能ガイド](docs/features.ja.md) · [CLI コマンド](docs/commands.ja.md) · [HTTP API](docs/api.ja.md)
+[機能ガイド](docs/features.ja.md) · [コマンド一覧](docs/commands.ja.md) · [HTTP API](docs/api.ja.md)
 
 ## セットアップ
 
-[Node.js の CLI](docs/setup.ja.md) でサンプルデータをインポートし、モックデモを実行する。サーバーの起動、Discord アカウント、モデルの認証情報は不要。
+- **配布版を使う**　[GitHub Releases](https://github.com/LUDIARS/Discutere/releases) で対象環境のバイナリを確認する。実行ファイルがない場合は CMake でビルドする。
+- **ソースからビルドする**　[ビルド手順](docs/setup.ja.md#cmake-でビルド)に従って C++20 サーバーをビルドし、ローカルで起動する。
 
-チャット機能の設定と常駐サーバーの本番起動条件は [Discord 連携](docs/discord.ja.md)を参照。
+ローカル開発では Discord なしで起動できる。本番起動時の条件は [Discord 連携](docs/discord.ja.md)を参照。
 
 [設計と構成](docs/design.ja.md) · [検証と復旧](docs/spec-fragments.ja.md) · [バックアップの復元](docs/spec-fragments.ja.md#バックアップの復元)
 

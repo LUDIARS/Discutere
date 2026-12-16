@@ -6,7 +6,7 @@ Discutere helps game design teams compare the experience they intended with what
 
 ## Features
 
-The CLI handles local data. Discussion and administration features depend on the selected integration and permissions.
+Discussion and administration features depend on the selected integration and permissions.
 
 | Task | What you can do |
 | --- | --- |
@@ -18,11 +18,14 @@ The CLI handles local data. Discussion and administration features depend on the
 | Work with game knowledge | Import Markdown, list game mechanics and export evidence for a hypothesis or gap. |
 | Operate the service | Inspect the queue and engine status, pause automatic rules and back up learning data to a configured S3 bucket. |
 
-[Feature guide](docs/features.md) · [CLI commands](docs/commands.md) · [HTTP API](docs/api.md)
+[Feature guide](docs/features.md) · [Commands](docs/commands.md) · [HTTP API](docs/api.md)
 
 ## Setup
 
-[Try the bundled example with the Node.js CLI](docs/setup.md). You can import game notes and run a mock demo without a server, Discord account or model credentials. The [Discord integration](docs/discord.md) covers chat commands and the native server’s production requirements.
+- **Install a release.** Check [GitHub Releases](https://github.com/LUDIARS/Discutere/releases) for a binary for your platform. If no executable is available, build from source.
+- **Build from source.** Follow the [CMake instructions](docs/setup.md#build-with-cmake) to build and run the C++20 server locally.
+
+Local development works without Discord. See [Discord integration](docs/discord.md) for production startup requirements.
 
 [Architecture](docs/design.md) · [Verification and recovery](docs/spec-fragments.md) · [Restore a backup](docs/spec-fragments.md#restore-a-backup)
 

@@ -4,7 +4,7 @@
 
 [Local CLI tools](commands.md) work without Discord. For chat, invite the bot to a test guild with application commands enabled. Set `discord.guildIds` to the intended guilds and inject `DISCUTERE_DISCORD_BOT_TOKEN` through the managed secret store. The Gateway uses an outbound connection. No public interactions endpoint is required.
 
-The native server skips the Gateway without a token in development. Its current `production` startup guard rejects a missing token. For manual registration, configure `discord.applicationId` as well and run `npm run discord:register` only after checking the target guilds. Guilds can share knowledge in a workspace.
+The native server skips the Gateway without a token in development. Its current `production` startup guard rejects a missing token. The Gateway registers slash commands when it receives the Ready event. Check the target guilds before connecting. Guilds can share knowledge in a workspace.
 
 ## Discussion and analysis
 

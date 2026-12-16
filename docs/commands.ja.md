@@ -1,8 +1,23 @@
-# CLI コマンド一覧
+# 補助ツールと CLI コマンド
 
 [概要](../README.ja.md) · [English](commands.md)
 
-[セットアップ](setup.ja.md)後にリポジトリのルートから実行する。エクスポート時は `<id>` を実在するレコード ID に置き換える。インポートやデモにはテストデータを使う。
+## 補助ツールのセットアップ
+
+リポジトリの CLI と文書抽出・アーカイブ用サイドカーは Node.js を使う。これらの機能を使う場合は Git、`.nvmrc` で指定した Node.js、npm を用意し、リポジトリのルートで以下を実行する。
+
+```sh
+git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum
+npm run setup:submodules -- --skip-git-update
+npm ci
+npm run check:sentiment-assets
+npm run typecheck
+npm run build
+```
+
+## CLI
+
+リポジトリのルートで実行する。サーバーのビルドは[セットアップ](setup.ja.md)を参照。エクスポート時は `<id>` を実在するレコード ID に置き換える。インポートやデモにはテストデータを使う。
 
 | 操作 | 用途 |
 | --- | --- |
