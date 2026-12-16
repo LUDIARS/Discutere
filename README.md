@@ -1,25 +1,28 @@
 # Discutere
 
-[![CI](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml)
+[日本語](README.ja.md) · [![CI](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml)
 
-A Discord discussion bot that compares an intended game experience with what players report.
+Discutere helps game design teams compare the experience they intended with what players report, then turn the difference into a hypothesis they can test.
 
-[日本語](README.ja.md) · [Features](docs/features.md) · [Design and directories](docs/design.md) · [Setup](docs/setup.md) · [Provisional specifications](docs/spec-fragments.md)
+## Features
 
-## Role
+The CLI handles local data. Discussion and administration features depend on the selected integration and permissions.
 
-Discutere separates design intent, player observations and possible explanations for a mismatch. Participants can use that gap to propose a testable change to the game.
+| Task | What you can do |
+| --- | --- |
+| Review a design | Check mechanics for inconsistencies and examine how a level teaches a skill. |
+| Run a discussion | Start a debate on a topic and follow active discussions and unresolved questions. |
+| Evaluate hypotheses | Propose an explanation, check it against logic or player reactions, then integrate or reject it. |
+| Revisit decisions | Browse conclusions and inspect the discussion behind a specific design gap. |
+| Work with game knowledge | Import Markdown, list game mechanics and export evidence for a hypothesis or gap. |
+| Operate the service | Inspect the queue and engine status, pause automatic rules and back up learning data to a configured S3 bucket. |
 
-## Start here
+[Feature guide](docs/features.md) · [CLI commands](docs/commands.md) · [HTTP API](docs/api.md)
 
-Follow [Setup](docs/setup.md) to build and test the C++20 service. The bot connects through the Discord Gateway. Node.js supports tools and sidecars.
+## Setup
 
-For configuration, see the [configuration reference](spec/setup/config-reference.md). For deployment and recovery requirements, see [Provisional specifications](docs/spec-fragments.md).
+[Try the bundled example with the Node.js CLI](docs/setup.md). You can import game notes and run a mock demo without a server, Discord account or model credentials. The [Discord integration](docs/discord.md) covers chat commands and the native server’s production requirements.
 
-## Commands and recovery
+[Architecture](docs/design.md) · [Verification and recovery](docs/spec-fragments.md) · [Restore a backup](docs/spec-fragments.md#restore-a-backup)
 
-See the [CLI commands](docs/setup.md#cli-commands) for the demo, imports, exports and administration. The [Discord command table](README.ja.md#discord-コマンド) lists common commands and their permissions.
-
-[Configure backups](spec/setup/backup.md) · [Restore a backup](spec/feature/backup/DESIGN.md#復元-リストア) · [Multiple guilds](spec/setup/multi-server.md)
-
-[MIT license](LICENSE)
+License: MIT.

@@ -1,36 +1,28 @@
 # Discutere
 
-[![CI](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml)
+[English](README.md) · [![CI](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/LUDIARS/Discutere/actions/workflows/ci.yml)
 
-狙ったゲーム体験とプレイヤーが感じた体験をDiscord上で突き合わせる議論ボットです。
+Discutere はゲーム設計の議論を支援するツールです。設計者が狙った体験とプレイヤーの感想を比べ、ずれが生じた理由を検証可能な仮説にまとめます。
 
-[English](README.md) · [機能一覧](docs/features.md) · [設計・ディレクトリ構成](docs/design.md) · [セットアップ](docs/setup.md) · [暫定仕様](docs/spec-fragments.md)
+## 機能一覧
 
-## 役割
+ローカルの資料は CLI で操作できます。議論や管理の機能は、選んだ連携先と権限に応じて利用できます。
 
-設計者の意図とプレイヤーの反応を分けて記録し、両者のずれを説明する仮説を立てます。議論では、その仮説をゲームの変更でどう検証するかを考えます。
+| 目的 | できること |
+| --- | --- |
+| 設計を点検する | ルールの矛盾や、ステージの配置からプレイヤーが技能を学べるかを調べます。 |
+| 議論を進める | 議題を指定して討論を始め、進行中の議論や未解決の課題を確認します。 |
+| 仮説を検証する | ずれの理由を提案し、論理やプレイヤーの感情に照らして検証した後、採用または棄却します。 |
+| 判断の根拠をたどる | 結論を一覧し、特定の課題について結論に至った議論を読み返します。 |
+| ゲームの知識を整理する | Markdown を取り込み、ゲームの仕組みを一覧し、仮説や課題の根拠を書き出します。 |
+| サービスを運用する | キューとエンジンの状態を確認し、自走ルールの停止や、設定済みの S3 へのバックアップを行います。 |
 
-## ビルドと動作確認
+[機能ガイド](docs/features.ja.md) · [CLI コマンド](docs/commands.ja.md) · [HTTP API](docs/api.ja.md)
 
-[セットアップ](docs/setup.md)に沿って C++20 の常駐サービスをビルドし、テストします。ボットは Discord Gateway に接続します。Node.js は補助ツールやサイドカーで使います。
+## セットアップ
 
-[Discord の設定](spec/setup/discord.md) · [LLM の設定](spec/setup/llm.md) · [CLI 一覧](docs/setup.md#cli-commands) · [複数サーバの設定](spec/setup/multi-server.md) · [バックアップ設定](spec/setup/backup.md)
+[Node.js の CLI でサンプルを試す](docs/setup.ja.md)ところから始められます。資料の取り込みやモックデモには、サーバーの起動、Discord アカウント、モデルの認証情報は不要です。チャット操作と常駐サーバーの本番起動条件は[Discord 連携](docs/discord.ja.md)を参照してください。
 
-設定は環境変数、`discutere.config.json`、既定値の順で優先されます。運用時は Excubitor が Vault から秘密情報を注入します。起動方法は上のセットアップを参照してください。
+[設計と構成](docs/design.ja.md) · [検証と復旧](docs/spec-fragments.ja.md) · [バックアップの復元](docs/spec-fragments.ja.md#バックアップの復元)
 
-## Discord コマンド
-
-主なコマンドと[実装上の権限](native/src/discord_hook/command_router.cpp)を示します。
-
-| コマンド | 操作 | 利用者 |
-| --- | --- | --- |
-| `/propose statement:<仮説>` | 検証する仮説を提案 | 全員 |
-| `/validate mode:theory\|emotion` | hypothesis を検証 | 全員 |
-| `/integrate` | 検証済 hypothesis を統合 (採用) | 全員 |
-| `/reject` | hypothesis を棄却 | 全員 |
-| `/discutere-status` | 議論エンジンの稼働状態を確認 | 管理者 |
-| `/discutere-queue` | 議論キュー (進行中 session / 未処理 gap / 検証待ち仮説) を可視化 | 全員 |
-| `/discutere-kill enabled:true\|false` | 自走を再開（true）または停止（false） | 管理者 |
-| `/discutere-backup` | 学習データを今すぐ S3 にバックアップ | 管理者 |
-
-[設定項目一覧](spec/setup/config-reference.md) · [バックアップの復元](spec/feature/backup/DESIGN.md#復元-リストア) · [MIT ライセンス](LICENSE)
+ライセンスは MIT です。

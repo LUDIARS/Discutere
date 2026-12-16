@@ -1,12 +1,13 @@
-# Discutere feature catalog
+# From observation to decision
 
-[Overview](../README.md) · [日本語](../README.ja.md)
+[Overview](../README.md) · [日本語](features.ja.md)
 
-This inventory distinguishes runtime entry points from documented contracts. A contract is not evidence of a completed deployment or live integration.
+Suppose a designer wants a hidden route to reward exploration, but players describe the route as a dead end.
 
-| Feature | Behavior and scope | Evidence |
-| --- | --- | --- |
-| Three discussion modes | Learning refines mechanics, emotion captures observations, synthesis generates testable design hypotheses. | [docs/discatier_implementation_plan.md](../docs/discatier_implementation_plan.md) |
-| Native service | The C++20 server runs the persistent service. | [native/src/main.cpp](../native/src/main.cpp) |
-| Evidence visualization | The design links discussion evidence and hypotheses in exportable views. | [spec/feature/visualize/DESIGN.md](../spec/feature/visualize/DESIGN.md) |
-| Knowledge import | The crawler specification covers importing game knowledge independently of gameplay sessions. | [spec/feature/crawler/DESIGN.md](../spec/feature/crawler/DESIGN.md) |
+1. **Learning.** Record the route, the unlock condition and the intended reward. Import existing game notes if available.
+2. **Emotion.** Keep the players’ descriptions separate from the team's explanation. A report of frustration does not establish its cause.
+3. **Synthesis.** Propose that players missed the cue. Compare the rules and reactions, then try a clearer cue in a playtest. Record the decision and revisit its evidence from the conclusions list.
+
+Use the [CLI](commands.md) for local imports and exports. The optional [Discord integration](discord.md) offers design checks and discussion actions. The queue shows active sessions, open gaps and hypotheses awaiting validation. Administrators can inspect the same categories through the [HTTP API](api.md).
+
+Persona generation needs collected observations. Model-backed discussions need a configured provider. See [setup](setup.md) and [verification limits](spec-fragments.md) before connecting external services.

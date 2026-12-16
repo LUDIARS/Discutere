@@ -1,23 +1,10 @@
 # Set up Discutere
 
-[Overview](../README.md) · [日本語](../README.ja.md)
+[Overview](../README.md) · [日本語](setup.ja.md)
 
-## Build and test the C++20 server
+## Local CLI
 
-Start at the repository root with Git, CMake 3.24 or later, Ninja, C and C++20 compilers and OpenSSL 3 development files. The native build requires access to the private Lorica submodule. The first build needs network access to fetch dependencies. See the [native build guide](../native/README.md) for local dependency overrides.
-
-```sh
-git submodule update --init --recursive lib/lorica lib/lapilli lib/canalis
-cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build native/build -j2
-ctest --test-dir native/build --output-on-failure
-```
-
-The expected executable is `native/build/bin/discutere-server`, the path in the [service catalog](../excubitor.catalog.yaml). CTest runs the native tests. It does not verify a live Discord session.
-
-## Prepare the tools and sidecars
-
-Use the Node.js version in [.nvmrc](../.nvmrc). The tooling checks do not require Lorica. Follow the [CI workflow](../.github/workflows/ci.yml) from the repository root.
+Start in the root of a fresh checkout with Git, Node.js 24.14.1 (from `.nvmrc`) and npm. Use a disposable workspace because the import writes to the local database. No Discord configuration, running server or private Lorica checkout is needed for these steps.
 
 ```sh
 git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum
@@ -28,32 +15,29 @@ npm run typecheck
 npm run build
 ```
 
-These commands prepare and check TypeScript dependencies and tools. CI also runs selected Node tests and shared harness checks. Check the native build separately with CTest. The [sidecars](../native/sidecar/README.md) use Node for document extraction and archive creation.
+```sh
+npm run crawl -- import data/games/sample-hollow-knight.md
+npm run crawl -- list
+npm run persona-demo
+```
 
-## CLI commands
+If tsx cannot open its IPC pipe, see the [Node.js invocation](commands.md).
 
-Run these from the repository root after setup. Replace `<id>` with an existing record ID. Use a disposable workspace for commands that write data.
+Look for Hollow Knight, three mechanics and two aesthetics. The demo uses a mock model. A completed run may produce no hypotheses. See [CLI commands](commands.md) for tests and exports.
 
-| Command | Purpose |
-| --- | --- |
-| `npm run test:setup-links` | Check dependency linking during setup. |
-| `npm run test:vault-env` | Test how tools resolve local configuration. |
-| `npm run test:core` | Run the TypeScript core tests. |
-| `npm run persona-demo` | Run the mock discussion demo. The optional `-- --real-llm` flag requires a configured provider and sends requests externally. |
-| `npm run crawl -- import data/games/sample-hollow-knight.md` | Import the bundled example. |
-| `npm run crawl -- list` | List imported knowledge. |
-| `npm run visualize -- hypothesis <id>` or `npm run visualize -- gap <id>` | Export the selected record as Markdown. |
+## Native server
 
-The following commands affect configured services. Check the destination before running them.
+For the C++20 server, add a C compiler, a C++20 compiler, CMake 3.24 or later, Ninja, OpenSSL 3 development files and access to private Lorica. The first build fetches dependencies.
 
-| Command | Purpose |
-| --- | --- |
-| `npm run discord:register` | Register Discord commands for the configured application. |
-| `npm run histrio:register-templates` | Register Histrio templates. |
-| `npm run backup` | Run a [configured backup](../spec/setup/backup.md). See the [restore procedure](../spec/feature/backup/DESIGN.md#復元-リストア) before recovering data. |
+```sh
+git submodule update --init --recursive lib/lorica lib/lapilli lib/canalis
+cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build native/build -j2
+ctest --test-dir native/build --output-on-failure
+```
 
-## Connect a test guild
+For local development, run `./native/build/bin/discutere-server` from the repository root and check [service health](api.md). Without a bot token the development server skips the Gateway. The current production startup guard requires a token. See [Discord integration](discord.md) before deployment. CTest covers the native build separately from the Node.js CI checks.
 
-Use a disposable checkout and a separate Discord guild. Copy [the example configuration](../discutere.config.example.json) to `discutere.config.json`. Follow the [Discord guide](../spec/setup/discord.md) for permissions and command registration and the [LLM guide](../spec/setup/llm.md) for provider settings. Keep external collection disabled. Use the example file for non-secret settings only. Environment variables override JSON settings, which override defaults. In a managed deployment, Excubitor injects secrets from Vault at startup. Discutere does not load a local `.env` file. See the [configuration reference](../spec/setup/config-reference.md).
+## Configuration
 
-Skip the legacy `npm start` instruction in the Discord guide. For a local test with the required environment already injected, run `./native/build/bin/discutere-server` from the repository root. The [package scripts](../package.json) define no `start` command.
+Use `discutere.config.example.json` as a template for non-secret settings in `discutere.config.json`. Environment variables override the file, which overrides defaults. Excubitor injects managed secrets from Vault. Keep external collection disabled during local trials.

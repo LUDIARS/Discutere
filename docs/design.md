@@ -1,14 +1,16 @@
-# Discutere design and directory guide
+# Architecture
 
-[Overview](../README.md) · [日本語](../README.ja.md)
+[Overview](../README.md) · [日本語](design.ja.md)
 
-The discussion model separates learning, emotion and synthesis. Synthesis uses differences between design intent and reported experience to suggest hypotheses for testing.
+The Node.js CLI can import and list records independently. When configured, the C++20 server in `native/` receives Discord events over a persistent Gateway connection. Discord commands do not require a public interactions endpoint. The HTTP server also provides [health and administration views](api.md).
 
-The bot maintains a WebSocket connection to the Discord Gateway. A public interactions endpoint is unnecessary. Keep external collection disabled during local development.
+The discussion model connects mechanics, observations, hypotheses and conclusions. A workspace can collect knowledge from several guilds. Check which guilds share a workspace before importing data.
 
-| Directory | Responsibility | Reference |
-| --- | --- | --- |
-| `native/` | Canonical C++ service and build | [native/CMakeLists.txt](../native/CMakeLists.txt) |
-| `scripts/` | Node supporting tools and dependency setup | [scripts/setup-submodules.mjs](../scripts/setup-submodules.mjs) |
-| `docs/` | Discussion design | [docs/discatier_implementation_plan.md](../docs/discatier_implementation_plan.md) |
-| `spec/setup/` | Optional integration setup | [spec/setup/discord.md](../spec/setup/discord.md) |
+| Directory | Responsibility |
+| --- | --- |
+| `native/src/discord_hook/` | Discord commands, permissions and routing |
+| `native/src/core/` | Game knowledge and discussion actions |
+| `native/src/api/` | HTTP handlers |
+| `scripts/` and `native/sidecar/` | Node.js tools, document extraction and archive support |
+
+See [setup](setup.md) for the two build paths and [recovery](spec-fragments.md#restore-a-backup) for data handling.

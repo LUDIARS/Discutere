@@ -1,11 +1,15 @@
-# Discutere provisional specification fragments
+# Verification and recovery
 
-[Overview](../README.md) · [日本語](../README.ja.md)
+[Overview](../README.md) · [日本語](spec-fragments.ja.md)
 
-Each fragment records a validation requirement or deployment decision. Do not infer that untested behavior is missing just because it is listed here.
+## Before deployment
 
-| Fragment | Source | Acceptance evidence |
-| --- | --- | --- |
-| Native / Node parity | [native/README.md](../native/README.md) | Compare supported commands and explicitly document Node-only tooling. |
-| Crawler approval and provenance | [spec/feature/crawler/DESIGN.md](../spec/feature/crawler/DESIGN.md) | Verify licensing, source references and reproducibility on a small synthetic import. |
-| Backup recovery | [Backup setup](../spec/setup/backup.md) · [Restore procedure](../spec/feature/backup/DESIGN.md#復元-リストア) | Restore a synthetic discussion in an empty checkout and compare the recovered files with the originals. |
+- Compare the output of the [local CLI](commands.md) with the intended [server](setup.md) workflow using disposable data. The Node.js tests do not establish native parity.
+- Check source permissions and provenance before importing third-party material. Keep external collection disabled in local tests.
+- Verify the target bucket, prefix and workspace before uploading a backup. Archive tests exercise local files only.
+
+## Restore a backup
+
+Retrieve the trusted `.tar.gz` for the required workspace and date from S3. Allow for retrieval delays on archival storage. Inspect the file list and extract into an empty staging directory. Check the active knowledge graph and the persona and discussion databases against the original inventory. Missing targets can be skipped during archive creation. Verify the copy in isolation before replacing any live data.
+
+The repository’s Japanese restore notes are in `spec/feature/backup/DESIGN.md`.
