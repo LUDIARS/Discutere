@@ -212,6 +212,8 @@ struct Respondent {
     int id = 0;
     std::size_t segment = 0;
     std::size_t persona = 0;
+    /** 2 軸合成時の人生脚本人格の index (単独抽出時は nullopt)。 */
+    std::optional<std::size_t> scriptPersona;
     /** 国・地域別モード時の市場 ID (単一市場では空)。 */
     std::string marketId;
     /** 事後重み付け (Post-stratification)。単一市場では 1.0。 */

@@ -287,6 +287,48 @@ TEST_CASE("PLS regression separates collinear signal columns from noise via VIP"
     CHECK(pls.vip[2] < 0.7 && pls.vip[3] < 0.7);
 }
 
+TEST_CASE("PLS beta with multiple components matches exact W(P^T W)^-1 q prediction") {
+    SurveyRng rng(456);
+    const std::size_t n = 300;
+    Matrix x(n, 3);
+    std::vector<double> y(n, 0.0);
+    for (std::size_t r = 0; r < n; ++r) {
+        const double z1 = rng.normal();
+        const double z2 = rng.normal();
+        const double z3 = rng.normal();
+        x.at(r, 0) = z1 + 0.5 * z2 + 0.1 * z3;
+        x.at(r, 1) = 0.6 * z1 - 0.8 * z2 + 0.2 * z3;
+        x.at(r, 2) = -0.3 * z1 + 0.9 * z2 + 0.5 * z3;
+        y[r] = 1.5 * x.at(r, 0) - 2.0 * x.at(r, 1) + 0.8 * x.at(r, 2);
+    }
+    const auto pls = fit_pls(x, y, {}, 3);
+    CHECK_EQ(pls.components, 3);
+    // 標準化 X に対する beta で y の標準化値を高精度に再現できること。
+    std::vector<double> xm(3, 0.0), xs(3, 0.0);
+    double ym = 0, ys = 0;
+    for (std::size_t r = 0; r < n; ++r) {
+        ym += y[r];
+        for (std::size_t c = 0; c < 3; ++c) xm[c] += x.at(r, c);
+    }
+    ym /= static_cast<double>(n);
+    for (std::size_t c = 0; c < 3; ++c) xm[c] /= static_cast<double>(n);
+    for (std::size_t r = 0; r < n; ++r) {
+        ys += (y[r] - ym) * (y[r] - ym);
+        for (std::size_t c = 0; c < 3; ++c) xs[c] += (x.at(r, c) - xm[c]) * (x.at(r, c) - xm[c]);
+    }
+    ys = std::sqrt(ys / static_cast<double>(n));
+    for (std::size_t c = 0; c < 3; ++c) xs[c] = std::sqrt(xs[c] / static_cast<double>(n));
+    double mse = 0;
+    for (std::size_t r = 0; r < n; ++r) {
+        double pred = 0;
+        for (std::size_t c = 0; c < 3; ++c) pred += pls.beta[c] * (x.at(r, c) - xm[c]) / xs[c];
+        const double actual = (y[r] - ym) / ys;
+        mse += (pred - actual) * (pred - actual);
+    }
+    mse /= static_cast<double>(n);
+    CHECK(mse < 1e-6);
+}
+
 TEST_CASE("classify_support requires consistent band slope for front_only and majority_led") {
     // 傾きがフラットまたは逆向きの帯は front_only / majority_led に誤分類しない。
     CHECK(classify_support({{0.25, 0.25, 0.25, 0.25, 0.25}, 0.55, 0.30, false, false, 1.0}) == SupportPattern::tailwind);

@@ -33,13 +33,19 @@ struct InteractionEntry {
     std::string policyAxisId;
     /** person_t * moved_a の交互作用効果 (正 = その特性が高いほど軸の +1 側を好む)。 */
     double effect = 0;
+    /** クラスタ頑健標準誤差。 */
+    double se = 0;
+    /** t 値 = effect / se。 */
+    double tValue = 0;
+    /** 多重比較補正後の閾値 (|t| >= z_crit かつ |effect| >= 0.08) を満たすか。 */
+    bool significant = false;
 };
 
 struct OpinionCluster {
     int id = 0;
     /** 事後重み付きの構成比 (0..1)。 */
     double share = 0;
-    /** このクラスタに属する回答者数。 */
+    /** このクラスタに属する擬似回答者数。 */
     int count = 0;
     /** SVD 上位 2 主成分への重心射影 (pc1, pc2)。 */
     std::array<double, 2> projection{};
@@ -53,10 +59,13 @@ struct MultidimResult {
     /** PLS (NIPALS) の結果。列は [施策軸..., 答える人の軸...]。 */
     std::vector<std::string> plsColumns;
     PlsResult pls;
-    /** 回答者軸 × 施策軸 の交互作用 (|effect| 降順)。 */
+    /** 回答者軸 × 施策軸 の交互作用 (有意なもの優先、|tValue| 降順)。 */
     std::vector<InteractionEntry> interactions;
-    /** 球面 k-means で発見した派閥クラスタとシルエット係数 (-1..1)。 */
+    /** 球面 k-means で発見した派閥クラスタ (K = 1 のときは単一集団 1 件 = 派閥なし)。 */
     double silhouette = 0;
+    /** やり直しの中で派閥あり (K >= 2) になった割合 / 本番と同じ K になった割合。 */
+    double factionSplitShare = 0;
+    double clusterKShare = 0;
     std::vector<OpinionCluster> clusters;
     /** SVD 上位 2 主成分の寄与率 (explained variance ratio)。 */
     std::array<double, 2> svdVariance{};
@@ -71,7 +80,10 @@ PlsResult fit_pls(const Matrix& x, const std::vector<double>& y, const std::vect
 /** 回答者軸 × 施策軸 の交互作用マトリクスを推定する。 */
 std::vector<InteractionEntry> compute_interaction_matrix(const Plan& plan, const std::vector<Respondent>& panel);
 
-/** 多次元意見ベクトルに対して球面 k-means + SVD 2D 射影を実行する。 */
+/** 多次元意見ベクトルに対して加重球面 k-means (K=1..5、単峰正規ヌル比較付き) + 加重 SVD 2D 射影を実行する。 */
 MultidimResult analyze_multidim(const Plan& plan, const std::vector<Respondent>& panel, std::uint64_t seed);
+
+/** リプリケーション安定度チェック用: パネルに対して K = 1..5 の派閥数だけを軽量判定する。 */
+int detect_faction_count(const Plan& plan, const std::vector<Respondent>& panel, std::uint64_t seed);
 
 } // namespace di::opinion_survey

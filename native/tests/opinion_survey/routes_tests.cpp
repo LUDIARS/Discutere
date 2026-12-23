@@ -78,6 +78,8 @@ TEST_CASE("plan, edit, analyze, export") {
     const auto report = app.call("GET", "/api/survey/" + id + "/report");
     CHECK(str::contains(report.body, "天井を半分にする"));
     CHECK(str::contains(report.body, "実在の遊び手ではない"));
+    CHECK(!str::contains(report.body, "axis:depth"));
+    CHECK(!str::contains(report.body, "person:goal"));
     CHECK(!str::contains(report.body, "照合はまだしていない"));
     CHECK(!str::contains(json_stringify(result), "天井が深すぎる"));  // 感想の本文は結果に出ない
 }

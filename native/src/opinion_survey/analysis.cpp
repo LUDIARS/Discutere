@@ -111,6 +111,7 @@ struct Replicas {
     /** 国・地域別: [市場][施策][回] */
     std::vector<std::vector<std::vector<double>>> marketSupport, marketNeutral, marketAgainst, marketNet;
     std::vector<double> satisfied;
+    std::vector<int> factionCounts;
     int convergedReplications = 0;
 };
 
@@ -134,6 +135,7 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
         out.marketNet.assign(markets, std::vector<std::vector<double>>(policies));
     }
     SurveyRng rng(options.seed ^ 0xA5A5A5A5A5A5A5A5ull);
+    const int faction_stride = std::max(1, options.replications / 20);
     for (int i = 0; i < options.replications; ++i) {
         const auto shaken = perturb(plan, options.model, options.perturbation, rng);
         const auto panel = run_survey(shaken.plan, population, shaken.model, repl_respondents, options.randomProfiles, rng.next());
@@ -193,6 +195,7 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
             if (!fit.converged) continue;
             for (std::size_t a = 0; a < plan.axes.size(); ++a) out.segmentEffects[a][s].push_back(fit.beta[a + 1]);
         }
+        if (i % faction_stride == 0) out.factionCounts.push_back(detect_faction_count(shaken.plan, panel, rng.next()));
         out.satisfied.push_back(satisfied_share(panel));
     }
     return out;
@@ -391,6 +394,14 @@ SurveyResult analyze_survey(const SurveyInput& input) {
                   replicas.convergedReplications, o.replications};
     result.satisfied = interval(replicas.satisfied);
     result.multidim = analyze_multidim(plan, panel, o.seed);
+    if (!replicas.factionCounts.empty()) {
+        const int base_k = std::max<int>(1, static_cast<int>(result.multidim.clusters.size()));
+        const auto total_fc = static_cast<double>(replicas.factionCounts.size());
+        const auto split_n = std::ranges::count_if(replicas.factionCounts, [](int k) { return k >= 2; });
+        const auto same_n = std::ranges::count(replicas.factionCounts, base_k);
+        result.multidim.factionSplitShare = static_cast<double>(split_n) / total_fc;
+        result.multidim.clusterKShare = static_cast<double>(same_n) / total_fc;
+    }
 
     for (std::size_t a = 0; a < plan.axes.size(); ++a) {
         DirectionResult d;

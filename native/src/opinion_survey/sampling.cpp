@@ -120,6 +120,7 @@ public:
             script_persona = &population_.personas[s_idx];
             exp_persona = &population_.personas[e_idx];
             r.persona = e_idx;
+            r.scriptPersona = s_idx;
         } else if (!population_.personas.empty()) {
             r.persona = rng.index(population_.personas.size());
             exp_persona = &population_.personas[r.persona];

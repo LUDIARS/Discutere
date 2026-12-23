@@ -322,7 +322,10 @@ Json result_to_json(const SurveyResult& result) {
     for (const auto& entry : result.multidim.interactions) {
         interactions.push_back({{"respondentAxis", entry.respondentAxisId},
                                 {"policyAxis", entry.policyAxisId},
-                                {"effect", entry.effect}});
+                                {"effect", entry.effect},
+                                {"se", entry.se},
+                                {"tValue", entry.tValue},
+                                {"significant", entry.significant}});
     }
     Json clusters = Json::array();
     for (const auto& c : result.multidim.clusters) {
@@ -345,6 +348,8 @@ Json result_to_json(const SurveyResult& result) {
                     {"beta", result.multidim.pls.beta}}},
                   {"interactions", interactions},
                   {"silhouette", result.multidim.silhouette},
+                  {"factionSplitShare", result.multidim.factionSplitShare},
+                  {"clusterKShare", result.multidim.clusterKShare},
                   {"clusters", clusters},
                   {"svdVariance", result.multidim.svdVariance},
                   {"svdTopAxes", result.multidim.svdTopAxes}};
@@ -391,7 +396,9 @@ Json result_to_json(const SurveyResult& result) {
 std::string matrix_csv(const SurveyResult& result) {
     const auto& plan = result.blended;
     const bool multi_market = !plan.markets.empty();
+    const bool has_script = std::ranges::any_of(result.panel, [](const Respondent& r) { return r.scriptPersona.has_value(); });
     std::string out = "respondent,segment,persona";
+    if (has_script) out += ",script_persona";
     if (multi_market) out += ",market,sample_weight";
     for (const auto& axis : RESPONDENT_AXES) out += ",person_" + std::string(axis.id);
     out += ",item";
@@ -399,6 +406,7 @@ std::string matrix_csv(const SurveyResult& result) {
     out += ",likert,approve,threshold\n";
     for (const auto& r : result.panel) {
         std::string head = std::to_string(r.id) + "," + plan.segments[r.segment].id + "," + std::to_string(r.persona);
+        if (has_script) head += "," + (r.scriptPersona ? std::to_string(*r.scriptPersona) : "");
         if (multi_market) head += "," + r.marketId + "," + fixed(r.sampleWeight);
         for (const double v : r.traits) head += "," + fixed(v);
         int profile = 0;

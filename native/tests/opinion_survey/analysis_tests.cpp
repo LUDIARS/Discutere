@@ -294,6 +294,7 @@ TEST_CASE("goalEffect connects the goal axis to preferences and shows up in inte
     });
     CHECK(it != r.multidim.interactions.end());
     CHECK(it->effect > 0.15);
+    CHECK(it->significant);
 }
 
 TEST_CASE("personal side effects are mitigated by optional while external ones persist") {
@@ -333,6 +334,7 @@ TEST_CASE("Histrio script and experience personas are composed across both axes"
     CHECK(var_trait0(composed) > var_trait0(plain) + 0.05);
     double hi_pref = 0, lo_pref = 0, hi_n = 0, lo_n = 0;
     for (const auto& r : composed) {
+        CHECK(r.scriptPersona.has_value());
         if (r.persona == 2) { hi_pref += r.preference[0]; ++hi_n; }
         if (r.persona == 3) { lo_pref += r.preference[0]; ++lo_n; }
     }
@@ -368,11 +370,38 @@ TEST_CASE("multidim analysis discovers polarized clusters and explains variance 
     CHECK(r.multidim.pls.components >= 1);
     CHECK_EQ(r.multidim.pls.vip.size(), r.multidim.plsColumns.size());
     CHECK(r.multidim.clusters.size() >= 2u);
-    CHECK(r.multidim.silhouette > 0.15);
+    CHECK(r.multidim.silhouette > 0.45);
+    CHECK(r.multidim.factionSplitShare >= 0.7);
     CHECK(r.multidim.svdVariance[0] > 0.25);
     double share_sum = 0;
     for (const auto& c : r.multidim.clusters) share_sum += c.share;
     CHECK(std::abs(share_sum - 1.0) < 1e-6);
+}
+
+TEST_CASE("homogeneous population does not invent fake factions") {
+    const auto same_dir = known_plan({{1.2, 0.0}, {1.2, 0.0}});
+    const auto neutral = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+    int fake_same = 0, fake_neutral = 0;
+    for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+        const auto p1 = run_survey(same_dir, {}, {}, SINGLE_MARKET_RESPONDENTS, 6, seed);
+        if (analyze_multidim(same_dir, p1, seed).clusters.size() > 1u) ++fake_same;
+        const auto p2 = run_survey(neutral, {}, {}, SINGLE_MARKET_RESPONDENTS, 6, 100 + seed);
+        if (analyze_multidim(neutral, p2, 100 + seed).clusters.size() > 1u) ++fake_neutral;
+    }
+    CHECK_EQ(fake_same, 0);
+    CHECK(fake_neutral <= 1);
+}
+
+TEST_CASE("null interaction scenarios rarely report significant interactions") {
+    const auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+    int false_positive_runs = 0;
+    for (std::uint64_t seed = 1; seed <= 40; ++seed) {
+        const auto panel = run_survey(plan, {}, {}, SINGLE_MARKET_RESPONDENTS, 6, seed);
+        const auto inter = compute_interaction_matrix(plan, panel);
+        const bool any_sig = std::ranges::any_of(inter, [](const InteractionEntry& e) { return e.significant; });
+        if (any_sig) ++false_positive_runs;
+    }
+    CHECK(false_positive_runs <= 3);  // 40 通り中 5% 水準以内 (旧実装は 29/40 だった)
 }
 
 DI_TEST_MAIN()
