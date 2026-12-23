@@ -54,7 +54,8 @@ struct Diffusion {
     std::optional<double> textbookGap;
 };
 
-/** thresholds: 1 人 1 件。nullopt は「使わない」。空なら std::invalid_argument。 */
-Diffusion analyze_diffusion(const std::vector<std::optional<double>>& thresholds);
+/** thresholds: 1 人 1 件。nullopt は「使わない」。空なら std::invalid_argument。sample_weight は空なら均等重み。 */
+Diffusion analyze_diffusion(const std::vector<std::optional<double>>& thresholds,
+                            const std::vector<double>& sample_weight = {});
 
 } // namespace di::opinion_survey

@@ -25,58 +25,76 @@ double sign_share(const std::vector<double>& values, std::size_t total = 0) {
 
 int side_of(const Answer& answer) { return answer.likert >= 4 ? 1 : answer.likert <= 2 ? -1 : 0; }
 
-/** 1 施策の回答の集計。 */
+/** 1 施策の回答の集計 (事後重み対応)。 */
 struct Tally {
     double support = 0, neutral = 0, against = 0, strongAgainst = 0;
     std::vector<std::optional<double>> thresholds;
+    std::vector<double> weights;
     double net() const { return support - against; }
 };
 
-Tally tally(const std::vector<Respondent>& panel, std::size_t policy) {
+Tally tally(const std::vector<Respondent>& panel, std::size_t policy, const std::string* market_id = nullptr) {
     Tally t;
+    double total_w = 0;
     for (const auto& r : panel) {
+        if (market_id && r.marketId != *market_id) continue;
+        const double w = market_id ? 1.0 : std::max(0.0, r.sampleWeight);
         const auto& answer = r.answers[policy];
-        if (answer.likert >= 4) t.support += 1;
-        else if (answer.likert <= 2) t.against += 1;
-        else t.neutral += 1;
-        if (answer.likert == 1) t.strongAgainst += 1;
+        if (answer.likert >= 4) t.support += w;
+        else if (answer.likert <= 2) t.against += w;
+        else t.neutral += w;
+        if (answer.likert == 1) t.strongAgainst += w;
         t.thresholds.push_back(answer.threshold);
+        t.weights.push_back(w);
+        total_w += w;
     }
-    const auto n = static_cast<double>(panel.size());
-    for (double* v : {&t.support, &t.neutral, &t.against, &t.strongAgainst}) *v /= n;
+    if (total_w > 0) {
+        for (double* v : {&t.support, &t.neutral, &t.against, &t.strongAgainst}) *v /= total_w;
+    }
     return t;
 }
 
 double satisfied_share(const std::vector<Respondent>& panel) {
-    const auto n = std::ranges::count_if(panel, [](const Respondent& r) { return r.statusQuoLikert >= 4; });
-    return static_cast<double>(n) / static_cast<double>(panel.size());
+    double yes_w = 0, total_w = 0;
+    for (const auto& r : panel) {
+        const double w = std::max(0.0, r.sampleWeight);
+        if (r.statusQuoLikert >= 4) yes_w += w;
+        total_w += w;
+    }
+    return total_w > 0 ? yes_w / total_w : 0;
 }
 
-/** 施策と無関係な「新しさ志向」で 5 等分し、層ごとの 賛成 - 反対 を出す。 */
+/** 施策と無関係な「新しさ志向」で 5 等分し、層ごとの 賛成 - 反対 を出す (事後重み対応)。 */
 std::array<double, BANDS> net_by_band(const std::vector<Respondent>& panel, std::size_t policy) {
     std::vector<std::size_t> order(panel.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) {
         return panel[a].traits[NOVELTY_AXIS] > panel[b].traits[NOVELTY_AXIS];
     });
+    double total_w = 0;
+    for (const auto idx : order) total_w += std::max(0.0, panel[idx].sampleWeight);
     std::array<double, BANDS> net{};
-    std::array<double, BANDS> count{};
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        const auto band = i * BANDS / order.size();
-        net[band] += side_of(panel[order[i]].answers[policy]);
-        count[band] += 1;
+    std::array<double, BANDS> weight_sum{};
+    double cum_w = 0;
+    for (const auto idx : order) {
+        const double w = std::max(0.0, panel[idx].sampleWeight);
+        const double mid_frac = total_w > 0 ? (cum_w + 0.5 * w) / total_w : 0.0;
+        const auto band = std::min<std::size_t>(BANDS - 1, static_cast<std::size_t>(mid_frac * static_cast<double>(BANDS)));
+        net[band] += w * side_of(panel[idx].answers[policy]);
+        weight_sum[band] += w;
+        cum_w += w;
     }
     for (std::size_t b = 0; b < BANDS; ++b)
-        if (count[b] > 0) net[b] /= count[b];
+        if (weight_sum[b] > 0) net[b] /= weight_sum[b];
     return net;
 }
 
-std::vector<double> axis_effects(const Plan& plan, const std::vector<Respondent>& panel) {
+std::optional<std::vector<double>> axis_effects(const Plan& plan, const std::vector<Respondent>& panel) {
     const auto data = build_regressors(plan, panel);
-    const auto fit = fit_logistic(data.x, data.approve, data.cluster);
+    const auto fit = fit_logistic(data.x, data.approve, data.cluster, 1e-4, data.sampleWeight);
+    if (!fit.converged) return std::nullopt;
     std::vector<double> out(plan.axes.size(), 0.0);
-    if (fit.converged)
-        for (std::size_t a = 0; a < out.size(); ++a) out[a] = fit.ame[a + 1];
+    for (std::size_t a = 0; a < out.size(); ++a) out[a] = fit.ame[a + 1];
     return out;
 }
 
@@ -84,34 +102,47 @@ std::vector<double> axis_effects(const Plan& plan, const std::vector<Respondent>
 struct Replicas {
     std::vector<std::vector<double>> support, neutral, against, strongAgainst, net, reach, best;
     std::vector<std::array<std::vector<double>, ADOPTER_GROUPS>> groups;
+    std::vector<std::array<std::vector<double>, BANDS>> bandNets;
     std::vector<std::vector<DiffusionShape>> shapes;
     /** [軸][回] */
     std::vector<std::vector<double>> effects, wantsHigh;
     /** [軸][セグメント][回] / [施策][セグメント][回] */
     std::vector<std::vector<std::vector<double>>> segmentEffects, segmentNets;
+    /** 国・地域別: [市場][施策][回] */
+    std::vector<std::vector<std::vector<double>>> marketSupport, marketNeutral, marketAgainst, marketNet;
     std::vector<double> satisfied;
+    std::vector<int> factionCounts;
+    int convergedReplications = 0;
 };
 
-Replicas replicate(const Plan& plan, const Population& population, const SurveyOptions& options) {
+Replicas replicate(const Plan& plan, const Population& population, const SurveyOptions& options, int repl_respondents) {
     const auto policies = plan.policies.size();
+    const auto markets = plan.markets.size();
     Replicas out;
     for (auto* field : {&out.support, &out.neutral, &out.against, &out.strongAgainst, &out.net, &out.reach, &out.best})
         field->resize(policies);
     out.groups.resize(policies);
+    out.bandNets.resize(policies);
     out.shapes.resize(policies);
     out.effects.resize(plan.axes.size());
     out.wantsHigh.resize(plan.axes.size());
     out.segmentEffects.assign(plan.axes.size(), std::vector<std::vector<double>>(plan.segments.size()));
     out.segmentNets.assign(policies, std::vector<std::vector<double>>(plan.segments.size()));
+    if (markets > 0) {
+        out.marketSupport.assign(markets, std::vector<std::vector<double>>(policies));
+        out.marketNeutral.assign(markets, std::vector<std::vector<double>>(policies));
+        out.marketAgainst.assign(markets, std::vector<std::vector<double>>(policies));
+        out.marketNet.assign(markets, std::vector<std::vector<double>>(policies));
+    }
     SurveyRng rng(options.seed ^ 0xA5A5A5A5A5A5A5A5ull);
+    const int faction_stride = std::max(1, options.replications / 20);
     for (int i = 0; i < options.replications; ++i) {
         const auto shaken = perturb(plan, options.model, options.perturbation, rng);
-        const auto panel = run_survey(shaken.plan, population, shaken.model, options.replicationRespondents,
-                                      options.randomProfiles, rng.next());
+        const auto panel = run_survey(shaken.plan, population, shaken.model, repl_respondents, options.randomProfiles, rng.next());
         std::vector<double> nets;
         for (std::size_t p = 0; p < policies; ++p) {
             const auto t = tally(panel, p);
-            const auto d = analyze_diffusion(t.thresholds);
+            const auto d = analyze_diffusion(t.thresholds, t.weights);
             out.support[p].push_back(t.support);
             out.neutral[p].push_back(t.neutral);
             out.against[p].push_back(t.against);
@@ -120,31 +151,51 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
             out.reach[p].push_back(d.reach);
             out.shapes[p].push_back(d.shape);
             for (std::size_t g = 0; g < ADOPTER_GROUPS; ++g) out.groups[p][g].push_back(d.groups[g]);
+            const auto bands = net_by_band(panel, p);
+            for (std::size_t b = 0; b < BANDS; ++b) out.bandNets[p][b].push_back(bands[b]);
             nets.push_back(t.net());
-            std::vector<double> net(plan.segments.size(), 0.0), people(plan.segments.size(), 0.0);
+
+            std::vector<double> net(plan.segments.size(), 0.0), people_w(plan.segments.size(), 0.0);
             for (const auto& r : panel) {
-                net[r.segment] += side_of(r.answers[p]);
-                people[r.segment] += 1;
+                const double w = std::max(0.0, r.sampleWeight);
+                net[r.segment] += w * side_of(r.answers[p]);
+                people_w[r.segment] += w;
             }
             for (std::size_t s = 0; s < net.size(); ++s)
-                if (people[s] > 0) out.segmentNets[p][s].push_back(net[s] / people[s]);
+                if (people_w[s] > 0) out.segmentNets[p][s].push_back(net[s] / people_w[s]);
+
+            for (std::size_t m = 0; m < markets; ++m) {
+                const auto mt = tally(panel, p, &plan.markets[m].id);
+                out.marketSupport[m][p].push_back(mt.support);
+                out.marketNeutral[m][p].push_back(mt.neutral);
+                out.marketAgainst[m][p].push_back(mt.against);
+                out.marketNet[m][p].push_back(mt.net());
+            }
         }
         const auto best = static_cast<std::size_t>(std::ranges::max_element(nets) - nets.begin());
         for (std::size_t p = 0; p < policies; ++p) out.best[p].push_back(p == best ? 1 : 0);
-        const auto effects = axis_effects(shaken.plan, panel);
-        for (std::size_t a = 0; a < effects.size(); ++a) {
-            out.effects[a].push_back(effects[a]);
-            const auto high = std::ranges::count_if(panel, [&](const Respondent& r) { return r.preference[a] > 0; });
-            out.wantsHigh[a].push_back(static_cast<double>(high) / static_cast<double>(panel.size()));
+        // 収束しなかったリプリケーションは 0 を混ぜずにスキップする。
+        if (const auto effects = axis_effects(shaken.plan, panel)) {
+            ++out.convergedReplications;
+            for (std::size_t a = 0; a < effects->size(); ++a) out.effects[a].push_back((*effects)[a]);
+        }
+        double total_w = 0;
+        for (const auto& r : panel) total_w += std::max(0.0, r.sampleWeight);
+        for (std::size_t a = 0; a < plan.axes.size(); ++a) {
+            double high_w = 0;
+            for (const auto& r : panel)
+                if (r.preference[a] > 0) high_w += std::max(0.0, r.sampleWeight);
+            out.wantsHigh[a].push_back(total_w > 0 ? high_w / total_w : 0.0);
         }
         for (std::size_t s = 0; s < plan.segments.size(); ++s) {
             // 層ごとの行は少ないので、分離しても止まらない線形確率モデルで読む。人が少なすぎる回は数えない。
             const auto part = build_regressors(shaken.plan, panel, s);
             if (part.x.rows < 5 * part.x.cols) continue;
-            const auto fit = fit_linear(part.x, part.approve, part.cluster);
+            const auto fit = fit_linear(part.x, part.approve, part.cluster, 1e-6, part.sampleWeight);
             if (!fit.converged) continue;
             for (std::size_t a = 0; a < plan.axes.size(); ++a) out.segmentEffects[a][s].push_back(fit.beta[a + 1]);
         }
+        if (i % faction_stride == 0) out.factionCounts.push_back(detect_faction_count(shaken.plan, panel, rng.next()));
         out.satisfied.push_back(satisfied_share(panel));
     }
     return out;
@@ -195,20 +246,24 @@ Verdict judge(const DirectionResult& d) {
 
 std::string judge_chasm(double share) { return share >= 0.8 ? "yes" : share <= 0.2 ? "no" : "undecided"; }
 
-std::vector<Ablation> ablate(const Plan& plan, const Population& population, const SurveyOptions& options,
+std::vector<Ablation> ablate(const Plan& plan, const Population& population, const SurveyOptions& options, int respondents,
                              const std::vector<Respondent>& base) {
-    const auto base_effects = axis_effects(plan, base);
+    const auto base_effects = axis_effects(plan, base).value_or(std::vector<double>(plan.axes.size(), 0.0));
     std::vector<Ablation> out;
     const auto measure = [&](std::string id, std::string label, const Plan& p, const Population& pop, const ModelParams& model) {
-        const auto panel = run_survey(p, pop, model, options.respondents, options.randomProfiles, options.seed);
+        const auto panel = run_survey(p, pop, model, respondents, options.randomProfiles, options.seed);
         Ablation a{std::move(id), std::move(label), {}, {}, 0};
-        double changed = 0;
-        for (std::size_t r = 0; r < panel.size(); ++r)
-            for (std::size_t i = 0; i < p.policies.size(); ++i)
-                changed += side_of(panel[r].answers[i]) != side_of(base[r].answers[i]) ? 1 : 0;
-        a.answersChanged = changed / static_cast<double>(panel.size() * p.policies.size());
+        double changed_w = 0, total_w = 0;
+        for (std::size_t r = 0; r < panel.size(); ++r) {
+            const double w = std::max(0.0, panel[r].sampleWeight);
+            for (std::size_t i = 0; i < p.policies.size(); ++i) {
+                changed_w += side_of(panel[r].answers[i]) != side_of(base[r].answers[i]) ? w : 0;
+                total_w += w;
+            }
+        }
+        a.answersChanged = total_w > 0 ? changed_w / total_w : 0;
         for (std::size_t i = 0; i < p.policies.size(); ++i) a.netChange.push_back(tally(panel, i).net() - tally(base, i).net());
-        const auto effects = axis_effects(p, panel);
+        const auto effects = axis_effects(p, panel).value_or(std::vector<double>(plan.axes.size(), 0.0));
         for (std::size_t i = 0; i < effects.size(); ++i) a.effectChange.push_back(effects[i] - base_effects[i]);
         out.push_back(std::move(a));
     };
@@ -297,6 +352,7 @@ Regressors build_regressors(const Plan& plan, const std::vector<Respondent>& pan
             out.approve.push_back(answer.likert >= 4 ? 1 : 0);
             out.score.push_back(answer.likert);
             out.cluster.push_back(r.id);
+            out.sampleWeight.push_back(std::max(0.0, r.sampleWeight));
             ++row;
         }
     }
@@ -306,9 +362,19 @@ Regressors build_regressors(const Plan& plan, const std::vector<Respondent>& pan
 SurveyResult analyze_survey(const SurveyInput& input) {
     const auto& o = input.options;
     if (auto problem = plan_problem(input.plan); !problem.empty()) throw std::invalid_argument(problem);
-    if (o.respondents < 100 || o.respondents > 5000 || o.replications < 20 || o.replications > 500 ||
-        o.replicationRespondents < 100 || o.replicationRespondents > 5000 || o.randomProfiles < 2 || o.randomProfiles > 20)
+    constexpr int kMaxRespondents = PER_MARKET_RESPONDENTS * MAX_MARKETS;
+    if (o.respondents < 100 || o.respondents > kMaxRespondents || o.replications < 20 || o.replications > 500 ||
+        o.replicationRespondents < 100 || o.replicationRespondents > kMaxRespondents || o.randomProfiles < 2 || o.randomProfiles > 20)
         throw std::invalid_argument("回答者数かやり直しの回数が範囲外です");
+
+    // 国・地域別モードで既定の単一市場人数がそのまま渡されたときは、1 市場あたり固定人数へ自動展開する。
+    int effective_respondents = o.respondents;
+    int effective_repl_respondents = o.replicationRespondents;
+    if (!input.plan.markets.empty()) {
+        const int m = static_cast<int>(input.plan.markets.size());
+        if (effective_respondents == SINGLE_MARKET_RESPONDENTS) effective_respondents = PER_MARKET_RESPONDENTS * m;
+        if (effective_repl_respondents == SINGLE_MARKET_REPL_RESPONDENTS) effective_repl_respondents = PER_MARKET_REPL_RESPONDENTS * m;
+    }
 
     SurveyResult result;
     result.materialVoices = static_cast<int>(input.material.size());
@@ -317,21 +383,34 @@ SurveyResult analyze_survey(const SurveyInput& input) {
     const Plan& plan = result.blended;
     const Population population{input.personas, input.material};
 
-    result.panel = run_survey(plan, population, o.model, o.respondents, o.randomProfiles, o.seed);
+    result.panel = run_survey(plan, population, o.model, effective_respondents, o.randomProfiles, o.seed);
     const auto& panel = result.panel;
-    const auto replicas = replicate(plan, population, o);
+    const auto replicas = replicate(plan, population, o, effective_repl_respondents);
 
     const auto data = build_regressors(plan, panel);
-    const auto logistic = fit_logistic(data.x, data.approve, data.cluster);
-    const auto linear = fit_linear(data.x, data.score, data.cluster);
-    result.fit = {data.x.rows, logistic.r2, linear.r2, regressor_names(plan), logistic.beta, logistic.se};
+    const auto logistic = fit_logistic(data.x, data.approve, data.cluster, 1e-4, data.sampleWeight);
+    const auto linear = fit_linear(data.x, data.score, data.cluster, 1e-6, data.sampleWeight);
+    result.fit = {data.x.rows, logistic.r2, linear.r2, regressor_names(plan), logistic.beta, logistic.se,
+                  replicas.convergedReplications, o.replications};
     result.satisfied = interval(replicas.satisfied);
+    result.multidim = analyze_multidim(plan, panel, o.seed);
+    if (!replicas.factionCounts.empty()) {
+        const int base_k = std::max<int>(1, static_cast<int>(result.multidim.clusters.size()));
+        const auto total_fc = static_cast<double>(replicas.factionCounts.size());
+        const auto split_n = std::ranges::count_if(replicas.factionCounts, [](int k) { return k >= 2; });
+        const auto same_n = std::ranges::count(replicas.factionCounts, base_k);
+        result.multidim.factionSplitShare = static_cast<double>(split_n) / total_fc;
+        result.multidim.clusterKShare = static_cast<double>(same_n) / total_fc;
+        result.multidim.clusterStable =
+            base_k >= 2 ? (result.multidim.factionSplitShare >= 0.5 && result.multidim.clusterKShare >= 0.5)
+                        : (result.multidim.factionSplitShare < 0.5);
+    }
 
     for (std::size_t a = 0; a < plan.axes.size(); ++a) {
         DirectionResult d;
         d.axis = a;
         d.effect = interval(replicas.effects[a]);
-        d.signShare = sign_share(replicas.effects[a]);
+        d.signShare = sign_share(replicas.effects[a], static_cast<std::size_t>(o.replications));
         d.linearAgrees = linear.converged && linear.beta[a + 1] * d.effect.mid > 0;
         for (const auto& effects : replicas.segmentEffects[a]) {
             d.bySegment.push_back(interval(effects));
@@ -348,8 +427,8 @@ SurveyResult analyze_survey(const SurveyInput& input) {
     strict.changeCost *= 1.5;
     optimistic.sideEffectScale *= 0.5;
     optimistic.changeCost *= 0.5;
-    const auto strict_panel = run_survey(plan, population, strict, o.respondents, o.randomProfiles, o.seed);
-    const auto optimistic_panel = run_survey(plan, population, optimistic, o.respondents, o.randomProfiles, o.seed);
+    const auto strict_panel = run_survey(plan, population, strict, effective_respondents, o.randomProfiles, o.seed);
+    const auto optimistic_panel = run_survey(plan, population, optimistic, effective_respondents, o.randomProfiles, o.seed);
 
     for (std::size_t p = 0; p < plan.policies.size(); ++p) {
         PolicyResult r;
@@ -360,18 +439,20 @@ SurveyResult analyze_survey(const SurveyInput& input) {
         r.strongAgainst = interval(replicas.strongAgainst[p]);
         r.signShare = sign_share(replicas.net[p]);
         r.bestShare = mean(replicas.best[p]);
-        double loud = 0, loud_against = 0;
+        double loud_w = 0, loud_against_w = 0;
         for (const auto& person : panel) {
             if (person.traits[INVOLVEMENT_AXIS] < 0.3) continue;
-            loud += 1;
-            if (person.answers[p].likert == 1) loud_against += 1;
+            const double w = std::max(0.0, person.sampleWeight);
+            loud_w += w;
+            if (person.answers[p].likert == 1) loud_against_w += w;
         }
-        r.loudStrongAgainst = loud > 0 ? loud_against / loud : 0;
+        r.loudStrongAgainst = loud_w > 0 ? loud_against_w / loud_w : 0;
         for (const auto& nets : replicas.segmentNets[p]) {
             r.netBySegment.push_back(interval(nets));
             r.segmentSignShare.push_back(sign_share(nets, static_cast<std::size_t>(o.replications)));
         }
-        r.netByBand = net_by_band(panel, p);
+        // 新しさ志向 5 層の賛否は 1 回の試行ではなく、リプリケーションの中央値から読む。
+        for (std::size_t b = 0; b < BANDS; ++b) r.netByBand[b] = median(replicas.bandNets[p][b]);
         r.bandSlope = theil_sen({r.netByBand.begin(), r.netByBand.end()});
         SupportShape shape{r.netByBand, r.support.mid, r.against.mid, false, false, r.signShare};
         for (std::size_t s = 0; s < r.netBySegment.size(); ++s)
@@ -379,7 +460,8 @@ SurveyResult analyze_survey(const SurveyInput& input) {
         r.pattern = classify_support(shape);
         r.strictNet = tally(strict_panel, p).net();
         r.optimisticNet = tally(optimistic_panel, p).net();
-        r.diffusion = analyze_diffusion(tally(panel, p).thresholds);
+        const auto base_tally = tally(panel, p);
+        r.diffusion = analyze_diffusion(base_tally.thresholds, base_tally.weights);
         for (std::size_t g = 0; g < ADOPTER_GROUPS; ++g) r.groups[g] = interval(replicas.groups[p][g]);
         r.reach = interval(replicas.reach[p]);
         const auto& shapes = replicas.shapes[p];
@@ -396,7 +478,25 @@ SurveyResult analyze_survey(const SurveyInput& input) {
         r.reasons = count_reasons(panel, p);
         result.policies.push_back(std::move(r));
     }
-    result.ablations = ablate(plan, population, o, panel);
+
+    if (!plan.markets.empty()) {
+        double total_share = 0;
+        for (const auto& m : plan.markets) total_share += m.marketShare;
+        for (std::size_t m = 0; m < plan.markets.size(); ++m) {
+            MarketResult mr;
+            mr.id = plan.markets[m].id;
+            mr.label = plan.markets[m].label;
+            mr.marketShare = total_share > 0 ? plan.markets[m].marketShare / total_share : 0;
+            mr.respondents = static_cast<int>(std::ranges::count_if(panel, [&](const Respondent& r) { return r.marketId == mr.id; }));
+            for (std::size_t p = 0; p < plan.policies.size(); ++p) {
+                mr.policies.push_back({p, interval(replicas.marketSupport[m][p]), interval(replicas.marketNeutral[m][p]),
+                                       interval(replicas.marketAgainst[m][p]), interval(replicas.marketNet[m][p])});
+            }
+            result.byMarket.push_back(std::move(mr));
+        }
+    }
+
+    result.ablations = ablate(plan, population, o, effective_respondents, panel);
     return result;
 }
 

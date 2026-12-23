@@ -151,17 +151,19 @@ Plan Elicitor::design(const SurveyRequest& request) {
         "   stakes: その軸を +1 側へ動かすと良くなる・損なわれる関心を 1〜3 件。concern は speed (待ち時間・早さ) / quality (出来) / "
         "safety (安心・壊れにくさ) / cost (手間・費用) / novelty (新しさ・挑戦) / continuity (慣れ・一貫性) / people (ほかの人への配慮) / "
         "delight (楽しさ・体験) のどれか、effect は +1 = 大きく良くなる .. -1 = 大きく損なわれる。\n"
+        "   goalEffect: 達成志向 (+1) と気楽さ志向 (-1) がこの軸の好みに効く強さ (-1..1。関係なければ 0)。\n"
         "2. policies: 施策を 3〜5 件。levels は全軸の値 (-1..1)。変えない軸は statusQuo と同じ値にする。"
         "施策ごとに sideEffects を 1 件以上。その施策が裏で同時に削るもの (達成感・既存の投資・公平感・手間など) を、影響を受けるセグメントの id "
-        "(全員なら all) と大きさ strength (0..2。0.3 = 気になる, 0.8 = 大きな不満, 1.5 = やめる理由になる) で書く。\n"
+        "(全員なら all) と大きさ strength (0..2。0.3 = 気になる, 0.8 = 大きな不満, 1.5 = やめる理由になる) と scope "
+        "(personal = 使わなければ回避できる / external = 使わなくても全体へ波及する) で書く。\n"
         "   optional: 使わない人が今のまま遊べる度合い (0..1)。0 = 全員の遊びが変わる, 1 = 選んだ人だけが変わる。\n"
         "3. segments: 遊び手の層を 4〜6 個。share は合計 1。profile は次の軸の平均 (-1..1)。\n" +
         respondent_axes_text() +
         "id は半角英数字。label は日本語で短く。\n\n"
         "# 出力の形\n"
-        "{\"axes\":[{\"id\":\"\",\"label\":\"\",\"low\":\"\",\"high\":\"\",\"statusQuo\":0,\"why\":\"\",\"stakes\":[{\"concern\":\"\",\"effect\":0.5}]}],"
+        "{\"axes\":[{\"id\":\"\",\"label\":\"\",\"low\":\"\",\"high\":\"\",\"statusQuo\":0,\"goalEffect\":0,\"why\":\"\",\"stakes\":[{\"concern\":\"\",\"effect\":0.5}]}],"
         "\"segments\":[{\"id\":\"\",\"label\":\"\",\"share\":0.2,\"profile\":{\"novelty\":0,\"social\":0,\"attachment\":0,\"involvement\":0,\"goal\":0,\"experience\":0}}],"
-        "\"policies\":[{\"id\":\"\",\"label\":\"\",\"levels\":{\"軸id\":0},\"optional\":0,\"sideEffects\":[{\"label\":\"\",\"segment\":\"\",\"strength\":0.5}]}]}";
+        "\"policies\":[{\"id\":\"\",\"label\":\"\",\"levels\":{\"軸id\":0},\"optional\":0,\"sideEffects\":[{\"label\":\"\",\"segment\":\"\",\"strength\":0.5,\"scope\":\"external\"}]}]}";
     Plan plan;
     ask("軸と施策の設計", kSystem, prompt, [&](const Json& json) {
         plan = plan_from_json(json);

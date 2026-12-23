@@ -34,13 +34,18 @@ struct PoolMean {
 PoolMean pool_mean(const std::vector<ImpressionTag>& tags, std::size_t axes) {
     PoolMean mean{std::vector<double>(axes, 0.0), 0};
     if (tags.empty()) return mean;
+    std::vector<double> axis_counts(axes, 0.0);
     for (const auto& tag : tags) {
-        if (tag.axis) mean.pull[*tag.axis] += tag.pull;
+        if (tag.axis) {
+            mean.pull[*tag.axis] += tag.pull;
+            axis_counts[*tag.axis] += 1.0;
+        }
         mean.mood += tag.mood;
     }
-    const auto n = static_cast<double>(tags.size());
-    for (auto& pull : mean.pull) pull /= n;
-    mean.mood /= n;
+    // 軸ごとにその軸へ言及した件数で割る (全件数で割ると軸数に比例して希釈される)。
+    for (std::size_t a = 0; a < axes; ++a)
+        if (axis_counts[a] > 0) mean.pull[a] /= axis_counts[a];
+    mean.mood /= static_cast<double>(tags.size());
     return mean;
 }
 
@@ -88,37 +93,67 @@ public:
         }
         const auto voices = static_cast<double>(population.impressions.size());
         mood_shift_ = voices / (voices + PRIOR_WEIGHT_VOICES) * (mean_.mood - usual / total);
+        // 人生脚本 (concerns 空) と経験エンジン (concerns あり) が両方あるときは 2 軸合成する。
+        for (std::size_t i = 0; i < population.personas.size(); ++i) {
+            if (population.personas[i].concerns.empty()) script_personas_.push_back(i);
+            else exp_personas_.push_back(i);
+        }
+        composite_personas_ = !script_personas_.empty() && !exp_personas_.empty();
     }
 
     /** voice_rng を分けるのは、感想を抜いた計算でもほかの引きを同じにするため (何が答えを変えたかを人ごとに比べる)。 */
-    Respondent draw(int id, int random_profiles, SurveyRng& rng, SurveyRng& voice_rng) const {
+    Respondent draw(int id, int random_profiles, SurveyRng& rng, SurveyRng& voice_rng,
+                    const Market* market = nullptr, double sample_weight = 1.0) const {
         Respondent r;
         r.id = id;
-        r.segment = rng.weighted(shares_);
+        r.sampleWeight = sample_weight;
+        if (market) r.marketId = market->id;
+        const auto& seg_shares = (market && !market->segmentShares.empty()) ? market->segmentShares : shares_;
+        r.segment = rng.weighted(seg_shares);
         const auto& segment = plan_.segments[r.segment];
-        const PersonaTrait* persona = nullptr;
-        if (!population_.personas.empty()) {
+
+        const PersonaTrait* script_persona = nullptr;
+        const PersonaTrait* exp_persona = nullptr;
+        if (composite_personas_) {
+            const std::size_t s_idx = script_personas_[rng.index(script_personas_.size())];
+            const std::size_t e_idx = exp_personas_[rng.index(exp_personas_.size())];
+            script_persona = &population_.personas[s_idx];
+            exp_persona = &population_.personas[e_idx];
+            r.persona = e_idx;
+            r.scriptPersona = s_idx;
+        } else if (!population_.personas.empty()) {
             r.persona = rng.index(population_.personas.size());
-            persona = &population_.personas[r.persona];
+            exp_persona = &population_.personas[r.persona];
         }
         for (std::size_t i = 0; i < RESPONDENT_AXES.size(); ++i) {
             double value = segment.profile[i] + rng.normal(0, model_.traitNoise);
-            if (persona) value += model_.personaWeight * persona->shift[i];
+            if (market && i < market->traitShift.size()) value += market->traitShift[i];
+            if (script_persona && exp_persona) {
+                value += model_.personaWeight * (script_persona->shift[i] + exp_persona->shift[i]);
+            } else if (exp_persona) {
+                value += model_.personaWeight * exp_persona->shift[i];
+            }
             r.traits.push_back(std::clamp(value, -1.0, 1.0));
         }
 
         std::vector<double> nudge(plan_.axes.size(), 0.0);
         if (!population_.impressions.empty() && model_.impressionsPerPerson > 0) {
+            std::vector<double> axis_hits(plan_.axes.size(), 0.0);
             double mood = 0;
             for (int k = 0; k < model_.impressionsPerPerson; ++k) {
                 const auto at = voice_rng.index(population_.impressions.size());
                 const auto& tag = population_.impressions[at];
                 r.impressions.push_back(tag.voiceIndex);
-                if (tag.axis) nudge[*tag.axis] += tag.pull;
+                if (tag.axis) {
+                    nudge[*tag.axis] += tag.pull;
+                    axis_hits[*tag.axis] += 1.0;
+                }
                 mood += tag.mood;
             }
             const auto n = static_cast<double>(model_.impressionsPerPerson);
-            for (std::size_t a = 0; a < nudge.size(); ++a) nudge[a] = nudge[a] / n - mean_.pull[a];
+            // その軸に言及した感想が 1 件以上あるときだけ、その軸の平均からのずれを加える。
+            for (std::size_t a = 0; a < nudge.size(); ++a)
+                nudge[a] = axis_hits[a] > 0 ? (nudge[a] / axis_hits[a] - mean_.pull[a]) : 0.0;
             // 平均の気分は件数に応じて全体を寄せ、1 件ずつの差は割り当てた人だけを動かす (blend_material と同じ考え方)。
             r.traits[EXPERIENCE_AXIS] =
                 std::clamp(r.traits[EXPERIENCE_AXIS] + mood_shift_ + mood / n - mean_.mood, -1.0, 1.0);
@@ -129,9 +164,10 @@ public:
             const auto& rule = plan_.rules[r.segment][a];
             // 「どれだけ割れるか」は経験則表、「誰がどちらへ寄るか」は人格の関心と人ごとの偶然が決める。
             double apart = rng.normal();
-            if (persona && concern_pulls_[r.persona][a])
+            if (exp_persona && concern_pulls_[r.persona][a])
                 apart = std::sqrt(model_.concernShare) * *concern_pulls_[r.persona][a] + std::sqrt(1 - model_.concernShare) * apart;
-            const double own = rule.pull + rule.spread * apart + model_.impressionWeight * nudge[a];
+            const double goal_pull = plan_.axes[a].goalEffect * r.traits[GOAL_AXIS];
+            const double own = rule.pull + goal_pull + rule.spread * apart + model_.impressionWeight * nudge[a];
             r.preference.push_back(own * intensity);
         }
 
@@ -174,8 +210,8 @@ private:
         consider(ReasonKind::change, 0, -model_.changeCost * resist * change);
         // 自分で使ったときの良し悪し。選べる施策なら、合わない人は使わずに済むので、賛否では不満がその分だけ軽くなる。
         const double own = utility;
+        const double spared = policy ? (1.0 - plan_.policies[*policy].optional) : 1.0;
         if (policy && own < 0) {
-            const double spared = 1.0 - plan_.policies[*policy].optional;
             for (auto& part : parts) part.amount *= spared;
             utility *= spared;
         }
@@ -184,7 +220,9 @@ private:
             const auto& effects = plan_.policies[*policy].sideEffects;
             for (std::size_t e = 0; e < effects.size(); ++e) {
                 if (!effects[e].segmentId.empty() && effects[e].segmentId != plan_.segments[r.segment].id) continue;
-                consider(ReasonKind::side_effect, e, -model_.sideEffectScale * effects[e].strength);
+                // personal 副作用は使わなければ回避できるため optional で軽減。external は使わなくても全体へ波及する。
+                const double scope_scale = effects[e].scope == "personal" ? spared : 1.0;
+                consider(ReasonKind::side_effect, e, -model_.sideEffectScale * effects[e].strength * scope_scale);
             }
         }
         utility += rng.normal(0, model_.responseNoise);
@@ -217,6 +255,9 @@ private:
     std::vector<std::vector<std::optional<double>>> concern_pulls_;
     std::vector<double> shares_;
     double mood_shift_ = 0;
+    std::vector<std::size_t> script_personas_;
+    std::vector<std::size_t> exp_personas_;
+    bool composite_personas_ = false;
 };
 
 } // namespace
@@ -235,7 +276,8 @@ std::string plan_problem(const Plan& plan) {
     if (plan.segments.size() < 2 || plan.segments.size() > 12) return "セグメントは 2〜12 個にしてください";
     if (!unique_ids(plan.axes) || !unique_ids(plan.policies) || !unique_ids(plan.segments)) return "ID が空か重複しています";
     for (const auto& axis : plan.axes)
-        if (!in_range(axis.statusQuo, -1, 1) || !std::ranges::all_of(axis.stakes, [](const AxisStake& s) { return in_range(s.effect, -1, 1); }))
+        if (!in_range(axis.statusQuo, -1, 1) || !in_range(axis.goalEffect, -1, 1) ||
+            !std::ranges::all_of(axis.stakes, [](const AxisStake& s) { return in_range(s.effect, -1, 1); }))
             return "軸の値が範囲外です: " + axis.id;
     double total = 0;
     for (const auto& segment : plan.segments) {
@@ -253,6 +295,8 @@ std::string plan_problem(const Plan& plan) {
             return "施策の軸の値が不正です: " + policy.id;
         for (const auto& effect : policy.sideEffects) {
             if (!in_range(effect.strength, 0, 2)) return "副作用の大きさが範囲外です: " + policy.id;
+            if (!effect.scope.empty() && effect.scope != "personal" && effect.scope != "external")
+                return "副作用の範囲 (scope) が不正です: " + policy.id;
             if (!effect.segmentId.empty() &&
                 std::ranges::none_of(plan.segments, [&](const Segment& s) { return s.id == effect.segmentId; }))
                 return "副作用のセグメントがありません: " + policy.id;
@@ -263,6 +307,30 @@ std::string plan_problem(const Plan& plan) {
         if (row.size() != plan.axes.size()) return "経験則表の列が軸と合いません";
         for (const auto& cell : row)
             if (!in_range(cell.pull, -2, 2) || !in_range(cell.spread, 0, 2)) return "経験則表の値が範囲外です";
+    }
+    if (!plan.markets.empty()) {
+        if (plan.markets.size() > static_cast<std::size_t>(MAX_MARKETS)) return "市場数は最大 6 個までにしてください";
+        if (!unique_ids(plan.markets)) return "市場 ID が空か重複しています";
+        double market_total = 0;
+        for (const auto& m : plan.markets) {
+            if (!in_range(m.marketShare, 0, 1)) return "市場シェアが範囲外です: " + m.id;
+            market_total += m.marketShare;
+            if (!m.segmentShares.empty()) {
+                if (m.segmentShares.size() != plan.segments.size()) return "市場のセグメント比の数が合いません: " + m.id;
+                double seg_total = 0;
+                for (const double v : m.segmentShares) {
+                    if (!in_range(v, 0, 1)) return "市場のセグメント比が範囲外です: " + m.id;
+                    seg_total += v;
+                }
+                if (seg_total <= 0) return "市場のセグメント比の合計が 0 です: " + m.id;
+            }
+            if (!m.traitShift.empty()) {
+                if (m.traitShift.size() != RESPONDENT_AXES.size() ||
+                    !std::ranges::all_of(m.traitShift, [](double v) { return in_range(v, -1, 1); }))
+                    return "市場の特性シフトが不正です: " + m.id;
+            }
+        }
+        if (market_total <= 0) return "市場シェアの合計が 0 です";
     }
     return {};
 }
@@ -279,7 +347,25 @@ std::vector<Respondent> run_survey(const Plan& plan, const Population& populatio
     const Panel panel(plan, population, model);
     std::vector<Respondent> out;
     out.reserve(static_cast<std::size_t>(std::max(0, n)));
-    for (int i = 0; i < n; ++i) out.push_back(panel.draw(i, random_profiles, rng, voice_rng));
+    if (plan.markets.empty()) {
+        for (int i = 0; i < n; ++i) out.push_back(panel.draw(i, random_profiles, rng, voice_rng));
+        return out;
+    }
+    // 国・地域別モード: 均等配分で各市場の精度を揃えた上で、marketShare による事後重み付け (Post-stratification) を行う。
+    double total_share = 0;
+    for (const auto& m : plan.markets) total_share += m.marketShare;
+    const std::size_t markets = plan.markets.size();
+    const int base = n / static_cast<int>(markets);
+    const int rem = n % static_cast<int>(markets);
+    int id = 0;
+    for (std::size_t m = 0; m < markets; ++m) {
+        const int count = base + (static_cast<int>(m) < rem ? 1 : 0);
+        if (count <= 0) continue;
+        const double weight = (plan.markets[m].marketShare / total_share) * (static_cast<double>(n) / static_cast<double>(count));
+        for (int k = 0; k < count; ++k) {
+            out.push_back(panel.draw(id++, random_profiles, rng, voice_rng, &plan.markets[m], weight));
+        }
+    }
     return out;
 }
 
@@ -296,11 +382,43 @@ Perturbed perturb(const Plan& plan, const ModelParams& model, double width, Surv
             row[a].pull = std::clamp(row[a].pull * scale() + error, -2.0, 2.0);
             row[a].spread = std::clamp(row[a].spread * scale(), 0.0, 2.0);
         }
+        out.plan.axes[a].goalEffect = std::clamp(out.plan.axes[a].goalEffect * scale(), -1.0, 1.0);
     }
-    for (auto& segment : out.plan.segments) segment.share = std::min(1.0, segment.share * scale());
+    // セグメント構成比は揺らした後に合計 1.0 へ正規化する (天井クリップによる非対称歪みを防ぐ)。
+    double share_sum = 0;
+    for (auto& segment : out.plan.segments) {
+        segment.share = std::max(1e-6, segment.share * scale());
+        share_sum += segment.share;
+    }
+    if (share_sum > 0)
+        for (auto& segment : out.plan.segments) segment.share /= share_sum;
+
+    if (!out.plan.markets.empty()) {
+        double msum = 0;
+        for (auto& m : out.plan.markets) {
+            m.marketShare = std::max(1e-6, m.marketShare * scale());
+            msum += m.marketShare;
+            if (!m.segmentShares.empty()) {
+                double ssum = 0;
+                for (auto& v : m.segmentShares) {
+                    v = std::max(1e-6, v * scale());
+                    ssum += v;
+                }
+                if (ssum > 0)
+                    for (auto& v : m.segmentShares) v /= ssum;
+            }
+        }
+        if (msum > 0)
+            for (auto& m : out.plan.markets) m.marketShare /= msum;
+    }
+
     for (auto& policy : out.plan.policies) {
-        policy.optional = std::min(1.0, policy.optional * scale());
-        for (auto& effect : policy.sideEffects) effect.strength = std::min(2.0, effect.strength * scale());
+        // optional の端点 (0 / 1) は構造的定義なので固定し、中間値 (0, 1) はロジット空間で対称に揺らす。
+        if (policy.optional > 1e-6 && policy.optional < 1.0 - 1e-6) {
+            const double logit = std::log(policy.optional / (1.0 - policy.optional)) + rng.uniform(-width, width) * 1.5;
+            policy.optional = 1.0 / (1.0 + std::exp(-logit));
+        }
+        for (auto& effect : policy.sideEffects) effect.strength = std::clamp(effect.strength * scale(), 0.0, 2.0);
     }
     out.model.changeCost *= scale();
     out.model.hurdle *= scale();
@@ -308,6 +426,11 @@ Perturbed perturb(const Plan& plan, const ModelParams& model, double width, Surv
     out.model.baseSatisfaction *= scale();
     out.model.moodWeight *= scale();
     out.model.responseNoise *= scale();
+    out.model.neutralWeight = std::max(0.2, out.model.neutralWeight * scale());
+    out.model.sideEffectScale = std::max(0.1, out.model.sideEffectScale * scale());
+    out.model.personaWeight = std::max(0.0, out.model.personaWeight * scale());
+    out.model.concernShare = std::clamp(out.model.concernShare * scale(), 0.05, 0.95);
+    out.model.impressionWeight = std::max(0.0, out.model.impressionWeight * scale());
     return out;
 }
 

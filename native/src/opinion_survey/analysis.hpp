@@ -9,6 +9,7 @@
 
 #include "opinion_survey/calibration.hpp"
 #include "opinion_survey/diffusion.hpp"
+#include "opinion_survey/multidim.hpp"
 #include "opinion_survey/regression.hpp"
 #include "opinion_survey/trend.hpp"
 #include "opinion_survey/types.hpp"
@@ -102,6 +103,23 @@ struct PolicyResult {
     std::vector<ReasonCount> reasons;
 };
 
+/** 国・地域別の施策ごとの集計 (国別モード時のみ)。 */
+struct MarketPolicyResult {
+    std::size_t policy = 0;
+    Interval support;
+    Interval neutral;
+    Interval against;
+    Interval net;
+};
+
+struct MarketResult {
+    std::string id;
+    std::string label;
+    double marketShare = 0;
+    int respondents = 0;
+    std::vector<MarketPolicyResult> policies;
+};
+
 /** 材料を 1 つ抜いたときの動き (結果を何が決めているかを見せる)。 */
 struct Ablation {
     std::string id;
@@ -121,6 +139,8 @@ struct FitSummary {
     std::vector<std::string> columns;
     std::vector<double> beta;
     std::vector<double> se;
+    int convergedReplications = 0;
+    int totalReplications = 0;
 };
 
 struct SurveyResult {
@@ -130,6 +150,10 @@ struct SurveyResult {
     std::vector<DirectionResult> directions;
     std::vector<Ablation> ablations;
     FitSummary fit;
+    /** 多次元ベクトル分析 (PLS + 回答者軸×施策軸交互作用 + 球面 k-means + SVD 2D 射影)。 */
+    MultidimResult multidim;
+    /** 国・地域別モード時の市場別集計 (単一市場モードでは空)。 */
+    std::vector<MarketResult> byMarket;
     int materialVoices = 0;
     int holdoutVoices = 0;
     /** 本番の回答 (行列の書き出し・代表の意見に使う。結果の JSON には入れない)。 */
@@ -154,6 +178,7 @@ struct Regressors {
     std::vector<double> approve;
     std::vector<double> score;
     std::vector<int> cluster;
+    std::vector<double> sampleWeight;
 };
 Regressors build_regressors(const Plan& plan, const std::vector<Respondent>& panel,
                             std::optional<std::size_t> segment = std::nullopt);

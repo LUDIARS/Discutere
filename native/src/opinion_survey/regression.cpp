@@ -99,18 +99,24 @@ std::vector<double> clustered_se(const Matrix& x, const Matrix& bread, const std
 
 } // namespace
 
-Fit fit_logistic(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge) {
+Fit fit_logistic(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge,
+                 const std::vector<double>& sample_weight) {
     check_shape(x, y, cluster);
+    if (!sample_weight.empty() && sample_weight.size() != x.rows)
+        throw std::invalid_argument("回帰の重み行数が合いません");
+    const auto sw = [&](std::size_t r) { return sample_weight.empty() ? 1.0 : std::max(0.0, sample_weight[r]); };
     Fit fit;
     fit.beta.assign(x.cols, 0.0);
-    std::vector<double> p(x.rows), weight(x.rows), residual(x.rows);
+    std::vector<double> p(x.rows), eta(x.rows), weight(x.rows), residual(x.rows);
     std::optional<Matrix> inverse;
     for (int iteration = 0; iteration < 60; ++iteration) {
         std::vector<double> gradient(x.cols, 0.0);
         for (std::size_t r = 0; r < x.rows; ++r) {
-            p[r] = sigmoid(linear_predictor(x, r, fit.beta));
-            weight[r] = std::max(1e-9, p[r] * (1 - p[r]));
-            residual[r] = y[r] - p[r];
+            eta[r] = linear_predictor(x, r, fit.beta);
+            p[r] = sigmoid(eta[r]);
+            const double w = sw(r);
+            weight[r] = w * std::max(1e-9, p[r] * (1 - p[r]));
+            residual[r] = w * (y[r] - p[r]);
             for (std::size_t c = 0; c < x.cols; ++c) gradient[c] += x.at(r, c) * residual[r];
         }
         for (std::size_t c = 1; c < x.cols; ++c) gradient[c] -= ridge * fit.beta[c];
@@ -128,38 +134,55 @@ Fit fit_logistic(const Matrix& x, const std::vector<double>& y, const std::vecto
     }
     if (!fit.converged) return fit;
     fit.se = clustered_se(x, *inverse, residual, cluster);
-    double slope = 0, mean = 0, ll = 0;
+    double wsum = 0, wmean = 0, ll = 0;
     for (std::size_t r = 0; r < x.rows; ++r) {
-        slope += p[r] * (1 - p[r]);
-        mean += y[r];
-        ll += std::log(std::max(1e-12, y[r] > 0.5 ? p[r] : 1 - p[r]));
+        const double w = sw(r);
+        wsum += w;
+        wmean += w * y[r];
+        ll += w * std::log(std::max(1e-12, y[r] > 0.5 ? p[r] : 1 - p[r]));
     }
-    const auto n = static_cast<double>(x.rows);
-    for (const double b : fit.beta) fit.ame.push_back(b * slope / n);
-    mean /= n;
-    if (mean > 0 && mean < 1) fit.r2 = 1 - ll / (n * (mean * std::log(mean) + (1 - mean) * std::log(1 - mean)));
+    // 有限差分 AME: x_c を 1 目盛り (幅の半分 = 1.0) 動かしたときの賛成確率の平均変化 (強軸での 100pt 超え・過大推定を防ぐ)。
+    fit.ame.assign(x.cols, 0.0);
+    if (wsum > 0) {
+        for (std::size_t c = 0; c < x.cols; ++c) {
+            const double half = 0.5 * fit.beta[c];
+            double diff = 0;
+            for (std::size_t r = 0; r < x.rows; ++r) diff += sw(r) * (sigmoid(eta[r] + half) - sigmoid(eta[r] - half));
+            fit.ame[c] = diff / wsum;
+        }
+        wmean /= wsum;
+        if (wmean > 0 && wmean < 1) fit.r2 = 1 - ll / (wsum * (wmean * std::log(wmean) + (1 - wmean) * std::log(1 - wmean)));
+    }
     return fit;
 }
 
-Fit fit_linear(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge) {
+Fit fit_linear(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge,
+               const std::vector<double>& sample_weight) {
     check_shape(x, y, cluster);
+    if (!sample_weight.empty() && sample_weight.size() != x.rows)
+        throw std::invalid_argument("回帰の重み行数が合いません");
+    std::vector<double> w(x.rows, 1.0);
+    if (!sample_weight.empty())
+        for (std::size_t r = 0; r < x.rows; ++r) w[r] = std::max(0.0, sample_weight[r]);
     Fit fit;
-    const auto inverse = invert_spd(information(x, std::vector<double>(x.rows, 1.0), ridge));
+    const auto inverse = invert_spd(information(x, w, ridge));
     if (!inverse) return fit;
     std::vector<double> xy(x.cols, 0.0);
-    double mean = 0;
+    double wsum = 0, mean = 0;
     for (std::size_t r = 0; r < x.rows; ++r) {
-        mean += y[r];
-        for (std::size_t c = 0; c < x.cols; ++c) xy[c] += x.at(r, c) * y[r];
+        wsum += w[r];
+        mean += w[r] * y[r];
+        for (std::size_t c = 0; c < x.cols; ++c) xy[c] += w[r] * x.at(r, c) * y[r];
     }
-    mean /= static_cast<double>(x.rows);
+    if (wsum > 0) mean /= wsum;
     fit.beta = multiply(*inverse, xy);
     std::vector<double> residual(x.rows);
     double rss = 0, tss = 0;
     for (std::size_t r = 0; r < x.rows; ++r) {
-        residual[r] = y[r] - linear_predictor(x, r, fit.beta);
-        rss += residual[r] * residual[r];
-        tss += (y[r] - mean) * (y[r] - mean);
+        const double err = y[r] - linear_predictor(x, r, fit.beta);
+        residual[r] = w[r] * err;
+        rss += w[r] * err * err;
+        tss += w[r] * (y[r] - mean) * (y[r] - mean);
     }
     fit.se = clustered_se(x, *inverse, residual, cluster);
     fit.r2 = tss > 0 ? 1 - rss / tss : 0;

@@ -39,19 +39,41 @@ std::string_view shape_label(DiffusionShape shape) {
     return "";
 }
 
-Diffusion analyze_diffusion(const std::vector<std::optional<double>>& thresholds) {
+Diffusion analyze_diffusion(const std::vector<std::optional<double>>& thresholds,
+                            const std::vector<double>& sample_weight) {
     if (thresholds.empty()) throw std::invalid_argument("回答がありません");
-    const auto n = static_cast<double>(thresholds.size());
+    if (!sample_weight.empty() && sample_weight.size() != thresholds.size())
+        throw std::invalid_argument("重みの数が回答数と合いません");
+    double total_w = 0;
+    for (std::size_t i = 0; i < thresholds.size(); ++i)
+        total_w += sample_weight.empty() ? 1.0 : std::max(0.0, sample_weight[i]);
+    if (total_w <= 0) throw std::invalid_argument("重みの合計が 0 です");
+
     Diffusion out;
-    std::vector<double> sorted;
-    for (const auto& t : thresholds) {
-        out.groups[group_of(t)] += 1 / n;
-        if (t) sorted.push_back(*t);
+    struct Entry {
+        double threshold;
+        double weight;
+    };
+    std::vector<Entry> sorted;
+    sorted.reserve(thresholds.size());
+    for (std::size_t i = 0; i < thresholds.size(); ++i) {
+        const double w = sample_weight.empty() ? 1.0 : std::max(0.0, sample_weight[i]);
+        out.groups[group_of(thresholds[i])] += w / total_w;
+        if (thresholds[i]) sorted.push_back({*thresholds[i], w});
     }
-    std::ranges::sort(sorted);
-    // F(r): 周りの r が使っているときに使う人の割合。
+    std::ranges::sort(sorted, [](const Entry& a, const Entry& b) { return a.threshold < b.threshold; });
+    std::vector<double> prefix_w;
+    prefix_w.reserve(sorted.size());
+    double acc = 0;
+    for (const auto& e : sorted) {
+        acc += e.weight;
+        prefix_w.push_back(acc / total_w);
+    }
+    // F(r): 周りの r が使っているときに使う人の割合 (重み付き)。
     const auto willing = [&](double r) {
-        return static_cast<double>(std::ranges::upper_bound(sorted, r + 1e-9) - sorted.begin()) / n;
+        const auto it = std::ranges::upper_bound(sorted, r + 1e-9, {}, &Entry::threshold);
+        const auto idx = static_cast<std::size_t>(it - sorted.begin());
+        return idx == 0 ? 0.0 : prefix_w[idx - 1];
     };
     const auto settle = [&](double from, std::vector<double>* path) {
         double r = from;
@@ -68,9 +90,9 @@ Diffusion analyze_diffusion(const std::vector<std::optional<double>>& thresholds
 
     if (out.ceiling - out.reach >= MIN_STALL) {
         // そこから先は放っておいても広がる、いちばん低い普及率を後押しの目標にする。
-        for (const double t : sorted) {
-            if (t > out.reach && settle(t, nullptr) >= out.reach + MIN_STALL) {
-                out.tipping = t;
+        for (const auto& e : sorted) {
+            if (e.threshold > out.reach && settle(e.threshold, nullptr) >= out.reach + MIN_STALL) {
+                out.tipping = e.threshold;
                 break;
             }
         }
