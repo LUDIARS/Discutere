@@ -64,6 +64,20 @@ std::string policies_text(const Plan& plan) {
     return out;
 }
 
+std::string concerns_text(const std::vector<ConcernInfo>& concerns) {
+    std::string out;
+    for (const auto& c : concerns) out += "     - " + c.id + ": " + c.label + " (" + c.meaning + ")\n";
+    return out;
+}
+
+/** 人格に無い関心は計算で黙って無視されるので、軸を受け取る前に止める。 */
+void check_stakes(const Plan& plan, const std::vector<ConcernInfo>& concerns) {
+    for (const auto& axis : plan.axes)
+        for (const auto& stake : axis.stakes)
+            if (std::ranges::find(concerns, stake.concern, &ConcernInfo::id) == concerns.end())
+                throw std::runtime_error("軸 " + axis.id + " の stakes に、一覧に無い関心があります: " + stake.concern);
+}
+
 std::string percent(double share) { return js_number_to_string(std::round(share * 100)) + "%"; }
 
 std::vector<double> ranks(const std::vector<double>& values) {
@@ -138,7 +152,7 @@ Json Elicitor::ask(const std::string& label, const std::string& system, const st
     throw std::runtime_error(label + "に失敗しました: " + problem);
 }
 
-Plan Elicitor::design(const SurveyRequest& request) {
+Plan Elicitor::design(const SurveyRequest& request, const std::vector<ConcernInfo>& concerns) {
     std::string prompt = "# 議題\n" + request.topic + "\n";
     if (!request.gameTitle.empty()) prompt += "\n# 対象のゲーム\n" + request.gameTitle + "\n";
     if (!request.statusQuo.empty()) prompt += "\n# 今の状態\n" + request.statusQuo + "\n";
@@ -148,9 +162,9 @@ Plan Elicitor::design(const SurveyRequest& request) {
         "\n# 作るもの\n"
         "1. axes: 施策の軸を 3〜5 本。条件は、両端のどちらにも望む人が実際にいる / 今の状態 (statusQuo) を -1..1 に置ける / "
         "作り手が実際に変えられる / 軸どうしが同じことを言っていない。片方が明らかに良いだけの軸 (品質の低い↔高い) は作らない。\n"
-        "   stakes: その軸を +1 側へ動かすと良くなる・損なわれる関心を 1〜3 件。concern は speed (待ち時間・早さ) / quality (出来) / "
-        "safety (安心・壊れにくさ) / cost (手間・費用) / novelty (新しさ・挑戦) / continuity (慣れ・一貫性) / people (ほかの人への配慮) / "
-        "delight (楽しさ・体験) のどれか、effect は +1 = 大きく良くなる .. -1 = 大きく損なわれる。\n"
+        "   stakes: その軸を +1 側へ動かすと良くなる・損なわれる、遊び手の関心を 1〜3 件。effect は +1 = 大きく良くなる .. -1 = 大きく損なわれる。"
+        "concern は次の id のどれか。\n" +
+        concerns_text(concerns) +
         "   goalEffect: 達成志向 (+1) と気楽さ志向 (-1) がこの軸の好みに効く強さ (-1..1。関係なければ 0)。\n"
         "2. policies: 施策を 3〜5 件。levels は全軸の値 (-1..1)。変えない軸は statusQuo と同じ値にする。"
         "施策ごとに sideEffects を 1 件以上。その施策が裏で同時に削るもの (達成感・既存の投資・公平感・手間など) を、影響を受けるセグメントの id "
@@ -168,6 +182,7 @@ Plan Elicitor::design(const SurveyRequest& request) {
     ask("軸と施策の設計", kSystem, prompt, [&](const Json& json) {
         plan = plan_from_json(json);
         plan.topic = request.topic;
+        check_stakes(plan, concerns);
         for (const auto& policy : plan.policies)
             if (policy.sideEffects.empty()) throw std::runtime_error("副作用の無い施策があります: " + policy.id);
         for (const auto& policy : json_array(json, "policies"))

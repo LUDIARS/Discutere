@@ -8,6 +8,7 @@
 
 #include "base/json.hpp"
 #include "base/strings.hpp"
+#include "opinion_survey/types.hpp"
 #include "persona_engine/llm/client.hpp"
 
 namespace di::test::survey {
@@ -24,6 +25,11 @@ inline Json design_json() {
   {"id":"shallow","label":"天井を浅くする","levels":{"depth":-0.5,"carry":-1},"optional":0,"sideEffects":[{"label":"先に引いた人の投資が目減りする","segment":"core","strength":0.6}]},
   {"id":"carryover","label":"引き継ぎを足す","levels":{"depth":0.5,"carry":1},"optional":0,"sideEffects":[{"label":"引く勢いが落ちる","segment":"all","strength":0.2}]},
   {"id":"deeper","label":"天井を深くする","levels":{"depth":1,"carry":-1},"optional":0,"sideEffects":[{"label":"負担が増える","segment":"light","strength":0.8}]}]})JSON");
+}
+
+/** 偽の案と、本物の写しにある関心の一部。 */
+inline std::vector<opinion_survey::ConcernInfo> known_concerns() {
+    return {{"cost", "出費・手間", "値段、課金の圧"}, {"delight", "楽しさ・没入", "面白さ"}, {"continuity", "慣れ・積み上げ", "育てたもの"}};
 }
 
 inline Json rules_json() {

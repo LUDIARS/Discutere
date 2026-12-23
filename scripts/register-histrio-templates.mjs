@@ -13,7 +13,7 @@ function histrioEndpoint(raw) {
   return new URL("/v1/personas?namespace=di", base);
 }
 
-// 意見調査 (Di 2.0) の回答者の型。経験エンジンで登録し、経験は Histrio が seed から選ぶ。
+// 意見調査 (Di 2.0) の回答者の型。経験エンジンの遊び手として登録し、経験は Histrio が seed から選ぶ。
 async function readSurveyTemplates() {
   const path = new URL("../data/opinion-survey/persona-templates.json", import.meta.url);
   const catalog = JSON.parse(await readFile(path, "utf8"));
@@ -21,6 +21,7 @@ async function readSurveyTemplates() {
       !Array.isArray(catalog.templates) || catalog.templates.length === 0) {
     throw new Error("意見調査の型の版または一覧がありません。");
   }
+  if (catalog.standpoint !== "player") throw new Error("意見調査の型の立場が遊び手 (player) ではありません。");
   const seen = new Set();
   return catalog.templates.map(({ id, name, description, histrio_seed }) => {
     if (typeof id !== "string" || !/^tpl-survey-[A-Za-z0-9_.-]{1,64}$/.test(id) || seen.has(id) ||
@@ -28,7 +29,7 @@ async function readSurveyTemplates() {
       throw new Error("意見調査の型に不正な項目または重複 ID があります。");
     }
     seen.add(id);
-    return { id, name, description, seed: histrio_seed, opinion_engine: "experience" };
+    return { id, name, description, seed: histrio_seed, opinion_engine: "experience", standpoint: catalog.standpoint };
   });
 }
 

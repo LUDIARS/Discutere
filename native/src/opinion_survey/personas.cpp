@@ -27,6 +27,15 @@ Stance reaction_of(const PersonaPattern& pattern, std::string_view feature) {
     return it == pattern.reactions.end() ? Stance{} : it->second;
 }
 
+constexpr const char* kExperienceCopy = "data/opinion-survey/histrio-experience.json";
+
+Json read_data(const std::string& repo_root, const char* name) {
+    const auto path = fs::join(repo_root, name);
+    const auto text = fs::read_file(path, 1u << 18);
+    if (!text) throw std::runtime_error("読めません: " + path);
+    return parse_json_or_throw(*text);
+}
+
 /** 型は母集団の標本ではない。平均の偏りはセグメントが持ち、人格は人ごとの差だけを足す。 */
 void center(std::vector<PersonaTrait>& traits) {
     for (std::size_t axis = 0; axis < RESPONDENT_AXES.size() && !traits.empty(); ++axis) {
@@ -120,13 +129,24 @@ std::vector<PersonaPattern> parse_bundled_patterns(const Json& document) {
     return out;
 }
 
+std::vector<ConcernInfo> parse_concerns(const Json& document) {
+    if (json_string(document, "standpoint") != "player") throw std::runtime_error("経験エンジンの写しが遊び手のものではありません");
+    std::vector<ConcernInfo> out;
+    for (const auto& entry : json_array(document, "concerns")) {
+        ConcernInfo concern{json_string(entry, "id"), json_string(entry, "label"), json_string(entry, "meaning")};
+        const bool repeated = std::ranges::find(out, concern.id, &ConcernInfo::id) != out.end();
+        if (concern.id.empty() || concern.label.empty() || concern.meaning.empty() || repeated)
+            throw std::runtime_error("関心の一覧の形が不正です");
+        out.push_back(std::move(concern));
+    }
+    if (out.empty()) throw std::runtime_error("関心の一覧がありません");
+    return out;
+}
+
+std::vector<ConcernInfo> load_concerns(const std::string& repo_root) { return parse_concerns(read_data(repo_root, kExperienceCopy)); }
+
 PersonaLoad load_personas(const integrations::HistrioClient& histrio, const std::string& repo_root) {
-    const auto read = [&](const char* name) {
-        const auto path = fs::join(repo_root, name);
-        const auto text = fs::read_file(path, 1u << 18);
-        if (!text) throw std::runtime_error("読めません: " + path);
-        return parse_json_or_throw(*text);
-    };
+    const auto read = [&](const char* name) { return read_data(repo_root, name); };
     PersonaLoad out;
     const auto note = [&](const std::string& text) { out.note += (out.note.empty() ? "" : " / ") + text; };
     if (!histrio.enabled()) note("HISTRIO_URL が未設定");
@@ -152,6 +172,8 @@ PersonaLoad load_personas(const integrations::HistrioClient& histrio, const std:
     if (out.traits.empty()) throw std::runtime_error("使える人格がありません");
     out.version = out.traits.front().version;
 
+    const auto copy = read(kExperienceCopy);
+    const auto known = parse_concerns(copy);
     std::vector<ExperiencePersona> lived;
     const auto survey_templates = read("data/opinion-survey/persona-templates.json");
     const auto& entries = json_array(survey_templates, "templates");
@@ -159,9 +181,11 @@ PersonaLoad load_personas(const integrations::HistrioClient& histrio, const std:
         for (const auto& entry : entries) {
             const auto id = json_string(entry, "id");
             const auto reply = histrio.profile(id);
-            if (!reply.value || reply.value->concerns.empty()) {
+            // 指示文は写しの関心の一覧から作る。作り手のまま登録された型や、関心の並びが違う版は、関心が届かないので使わない。
+            const bool same = reply.value && std::ranges::equal(reply.value->concerns, known, {}, &integrations::HistrioConcern::id, &ConcernInfo::id);
+            if (!same) {
                 // 1 体でも欠けたら、版の違う人格を混ぜないよう全員を写しにする。
-                note("Histrio の経験エンジンの型 " + id + ": " + (reply.value ? "関心がありません" : reply.error));
+                note("Histrio の経験エンジンの型 " + id + ": " + (reply.value ? "遊び手の関心の一覧と合いません" : reply.error));
                 lived.clear();
                 break;
             }
@@ -171,7 +195,7 @@ PersonaLoad load_personas(const integrations::HistrioClient& histrio, const std:
         }
     }
     out.experienceSource = lived.empty() ? "bundled" : "histrio";
-    if (lived.empty()) lived = parse_bundled_experience(read("data/opinion-survey/histrio-experience.json"));
+    if (lived.empty()) lived = parse_bundled_experience(copy);
     if (lived.empty()) throw std::runtime_error("経験エンジンの人格がありません");
     out.experienceVersion = lived.front().version;
     for (auto& trait : experience_traits(lived, out.experienceSource)) out.traits.push_back(std::move(trait));

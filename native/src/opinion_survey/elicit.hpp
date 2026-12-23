@@ -68,8 +68,8 @@ public:
     Elicitor(persona_engine::LLMClient& llm, std::optional<std::string> model, int max_calls = 16)
         : llm_(llm), model_(std::move(model)), max_calls_(max_calls) {}
 
-    /** 1. 経験則表は空のまま返す。 */
-    Plan design(const SurveyRequest& request);
+    /** 1. 経験則表は空のまま返す。軸の stakes には concerns にある関心だけを書かせる。 */
+    Plan design(const SurveyRequest& request, const std::vector<ConcernInfo>& concerns);
     /** 2. plan.rules を埋めて返す。 */
     Plan fill_rules(Plan plan);
     /** 3. */

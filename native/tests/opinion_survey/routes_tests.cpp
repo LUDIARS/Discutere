@@ -26,6 +26,7 @@ struct App {
         SurveyDeps deps;
         deps.llm = llm;
         deps.options = quick();
+        deps.loadConcerns = known_concerns;
         set_survey_deps(std::move(deps));
     }
     ~App() { set_survey_deps({}); }

@@ -122,8 +122,9 @@ void plan_survey(const std::string& id, const SurveyDeps& deps) {
         const auto row = get_survey(id);
         if (!row) return;
         if (!deps.llm) throw std::runtime_error("LLM が設定されていません");
+        if (!deps.loadConcerns) throw std::runtime_error("関心の一覧が設定されていません");
         Elicitor elicitor(*deps.llm, deps.model);
-        const auto plan = elicitor.fill_rules(elicitor.design(to_request(row->request)));
+        const auto plan = elicitor.fill_rules(elicitor.design(to_request(row->request), deps.loadConcerns()));
         update_survey(id, {.status = "planned", .plan = to_json(plan), .error = ""}, {"planning"});
     });
 }
