@@ -18,6 +18,8 @@ struct RoundSummary {
     int round = 0;
     std::string summary;
     std::vector<std::string> aufhebung;
+    /** dialectic の決着区分 ("aufheben" | "refuted" | "none")。to_json には出さず互換を保つ。 */
+    std::optional<std::string> outcome = std::nullopt;
 };
 Json to_json(const RoundSummary& r);
 

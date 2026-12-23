@@ -34,6 +34,8 @@ struct ConvergenceVerdict {
 };
 
 ConvergenceVerdict assess_convergence(const ConvergenceInput& input);
+/** v2 V5: 投票 off 時は「止揚・論破で決着した」ときだけ収束信号 (b) を立て、結論なしでは立てない。 */
+std::optional<double> dialectic_convergence_share(bool vote_enabled, std::optional<double> vote_share, const std::string& outcome);
 Json to_json(const ConvergenceVerdict& v);
 
 } // namespace di::flow::dialectic

@@ -36,6 +36,7 @@ bool is_reversed(const std::string& stance, const StanceAnswer& answer) {
 
 StanceAnswer judge_position_stance(persona_engine::LLMClient& llm, const JudgePositionStanceArgs& args) {
     persona_engine::LLMInvokeArgs call;
+    call.promptCache = false;  // 一度きりの判定 (キャッシュ書き込みは割高、claude-context-fork.md §6)
     call.prompt = build_stance_prompt(args.issue, args.claim, args.qualifier);
     if (args.model && !args.model->empty()) call.model = *args.model;
     call.maxTokens = 50;

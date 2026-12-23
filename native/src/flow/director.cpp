@@ -410,7 +410,7 @@ FlowDirectorResult run_flow(persona_engine::LLMClient& llm, const std::string& t
         si.flow = flow;
         const auto summary_result = summarize_round(llm, si);
         all_aufhebung.insert(all_aufhebung.end(), summary_result.newAufhebung.begin(), summary_result.newAufhebung.end());
-        paper.rounds.push_back({round, summary_result.summary, summary_result.newAufhebung});
+        paper.rounds.push_back({round, summary_result.summary, summary_result.newAufhebung, std::nullopt});
         // ペーパー更新 (ライブ): base ブリーフ + ここまでの議論の経過を body_md に上書き。
         try {
             update_paper_body(paper_id, render_progress_markdown(paper.bodyMd.value_or(""), paper.rounds));

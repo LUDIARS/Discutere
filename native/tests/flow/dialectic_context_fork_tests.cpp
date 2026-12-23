@@ -207,11 +207,8 @@ TEST_CASE("キャッシュなし: promptCache=false のときだけ DISABLE_PROM
     const std::string dir = "/tmp/di-fake-claude-nocache-" + std::to_string(::getpid());
     di::fs::ensure_dir(dir);
     const std::string fake = dir + "/claude";
-    di::fs::write_file_atomic(fake, "#!/bin/sh
-cat > /dev/null
-"
-                                    "printf '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"[%s]\",\"session_id\":\"s\"}' \"$DISABLE_PROMPT_CACHING\"
-");
+    di::fs::write_file_atomic(fake, "#!/bin/sh\ncat > /dev/null\n"
+                                    "printf '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"[%s]\",\"session_id\":\"s\"}' \"$DISABLE_PROMPT_CACHING\"\n");
     ::chmod(fake.c_str(), 0755);
     ::unsetenv("DISABLE_PROMPT_CACHING");
     ClaudeCliClientOptions o;

@@ -117,6 +117,7 @@ FactResolution resolve_fact_tension(persona_engine::LLMClient& llm, const Resolv
                                        ") は照会可能な証拠が見つからず未解決"};
 
     persona_engine::LLMInvokeArgs call;
+    call.promptCache = false;  // 一度きりの判定 (キャッシュ書き込みは割高、claude-context-fork.md §6)
     call.prompt = build_fact_resolve_prompt(issue, a, b, evidence);
     if (args.model && !args.model->empty()) call.model = *args.model;
     call.maxTokens = 100;

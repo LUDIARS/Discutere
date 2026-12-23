@@ -26,6 +26,12 @@ ConvergenceVerdict assess_convergence(const ConvergenceInput& input) {
     return v;
 }
 
+std::optional<double> dialectic_convergence_share(bool vote_enabled, std::optional<double> vote_share, const std::string& outcome) {
+    if (vote_enabled) return vote_share;
+    if (outcome == "aufheben" || outcome == "refuted") return 1.0;
+    return std::nullopt;
+}
+
 Json to_json(const ConvergenceVerdict& v) {
     Json signals = Json::object();
     signals["rebuttalsSettled"] = v.signals.rebuttalsSettled;

@@ -63,6 +63,7 @@ std::optional<DialecticSummary> parse_dialectic_summary(const std::string& text)
 
 std::optional<DialecticSummary> generate_dialectic_summary(persona_engine::LLMClient& llm, const DialecticSummaryArgs& args) {
     persona_engine::LLMInvokeArgs call;
+    call.promptCache = false;  // 一度きりの要約 (キャッシュ書き込みは割高、claude-context-fork.md §6)
     call.prompt = build_dialectic_summary_prompt(args);
     if (args.model && !args.model->empty()) call.model = *args.model;
     for (int attempt = 0; attempt < 2; ++attempt) {

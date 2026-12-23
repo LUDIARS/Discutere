@@ -41,6 +41,7 @@ RoundSummary settlement_to_round_summary(const IssueSettlement& s, const std::ma
     r.summary = "論点「" + s.issue.title + "」【" + outcome_label(outcome) + "】 — " + str::join(position_lines, " / ") + " ⇒ " +
                 tension_lines + share;
     r.aufhebung = std::move(aufhebung);
+    r.outcome = outcome;
     return r;
 }
 

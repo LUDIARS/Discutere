@@ -39,6 +39,12 @@ struct EnsuredDebaters {
 EnsuredDebaters ensure_debaters(const std::vector<FlowPersona>& cast, const WarnFn& warn);
 
 /**
+ * R2: dialectic では発言機会のない opinion 枠を残さず、pro/con が均等になるよう debater へ昇格する。
+ * 同数のときは rng で 1/2 に振り分け、先頭モデルが毎回賛成側へ偏るのを防ぐ。
+ */
+std::vector<FlowPersona> promote_opinion_debaters(std::vector<FlowPersona> cast, const Rng& rng = {});
+
+/**
  * dialectic エンジンで議論フローを実行する。run_flow (rounds) と同じ FlowDirectorResult を返す (dispatch / 露出面の互換)。
  * options.evaluateRound / rounds / turnsPerRound / possess は使わない (TS と同じ)。
  */

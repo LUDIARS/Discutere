@@ -3,14 +3,18 @@
 #include "flow/w2g_support.hpp"
 
 #include "flow/dialectic/conclusion_summary.hpp"
+#include "flow/dialectic/convergence.hpp"
+#include "flow/dialectic/driver.hpp"
 #include "flow/dialectic/exchange.hpp"
 #include "flow/dialectic/exchange_runner.hpp"
 #include "flow/dialectic/goal.hpp"
 #include "flow/dialectic/ground_state.hpp"
 #include "flow/dialectic/persona_profile.hpp"
+#include "flow/dialectic/position_stance.hpp"
 #include "flow/dialectic/scheduler.hpp"
 #include "flow/dialectic/settlement_table.hpp"
 #include "flow/dialectic/synthesis.hpp"
+#include "flow/dialectic/tension.hpp"
 #include "persona_engine/llm/claude_cli.hpp"
 
 using namespace di;
@@ -305,6 +309,114 @@ TEST_CASE("v2: claude CLI の異常終了で stderr が空なら stdout の先�
     CHECK_EQ(persona_engine::claude_cli_exit_error(1, "boom", "out"), std::string("claude cli exit 1: boom"));
     CHECK(persona_engine::claude_cli_exit_error(1, "  ", "rate limited").find("stdout: rate limited") != std::string::npos);
     CHECK(persona_engine::claude_cli_exit_error(2, "", "").find("出力なし") != std::string::npos);
+}
+
+TEST_CASE("v2: 投票 off 時の収束信号 (b) は止揚・論破のときだけ立ち、結論なしでは立たない (V5)") {
+    CHECK_EQ(dialectic_convergence_share(false, std::nullopt, "aufheben"), std::optional<double>(1.0));
+    CHECK_EQ(dialectic_convergence_share(false, std::nullopt, "refuted"), std::optional<double>(1.0));
+    CHECK(!dialectic_convergence_share(false, std::nullopt, "none").has_value());
+    CHECK_EQ(dialectic_convergence_share(true, 0.75, "none"), std::optional<double>(0.75));
+    CHECK(!dialectic_convergence_share(true, std::nullopt, "aufheben").has_value());
+}
+
+TEST_CASE("v2: dialectic は opinion 枠を pro/con debater へ均等昇格し最上位モデルを空席にしない (R2)") {
+    FlowPersona fac;
+    fac.id = "f";
+    fac.role = "facilitator";
+    fac.stance = "neutral";
+    FlowPersona op1;
+    op1.id = "op1";
+    op1.role = "opinion";
+    op1.stance = "opinion";
+    op1.model = "top-model";
+    FlowPersona op2 = op1;
+    op2.id = "op2";
+    FlowPersona pro;
+    pro.id = "p";
+    pro.role = "debater";
+    pro.stance = "pro";
+    FlowPersona con;
+    con.id = "c";
+    con.role = "debater";
+    con.stance = "con";
+
+    const auto promoted_pro = promote_opinion_debaters({fac, op1, op2, pro, con}, [] { return 0.1; });
+    CHECK_EQ(promoted_pro[0].role, std::string("facilitator"));
+    int pro_n = 0, con_n = 0, op_n = 0;
+    for (const auto& p : promoted_pro) {
+        if (p.role == "opinion") ++op_n;
+        if (p.role == "debater" && p.stance == "pro") ++pro_n;
+        if (p.role == "debater" && p.stance == "con") ++con_n;
+    }
+    CHECK_EQ(op_n, 0);
+    CHECK_EQ(pro_n, 2);
+    CHECK_EQ(con_n, 2);
+    CHECK_EQ(promoted_pro[1].model, std::string("top-model"));
+    CHECK_EQ(promoted_pro[1].role, std::string("debater"));
+    CHECK_EQ(promoted_pro[1].stance, std::string("pro"));
+
+    const auto promoted_con = promote_opinion_debaters({fac, op1, pro, con}, [] { return 0.9; });
+    CHECK_EQ(promoted_con[1].role, std::string("debater"));
+    CHECK_EQ(promoted_con[1].stance, std::string("con"));
+}
+
+TEST_CASE("v2: 批准プロンプトは問いのすり替え検査を含み、一度きりの判定・要約は promptCache=false で呼ぶ") {
+    struct CaptureCacheLLM : persona_engine::LLMClient {
+        std::string reply;
+        std::vector<bool> caches;
+        std::vector<std::string> prompts;
+        explicit CaptureCacheLLM(std::string r) : reply(std::move(r)) {}
+        persona_engine::LLMResult invoke(const persona_engine::LLMInvokeArgs& args) override {
+            caches.push_back(args.promptCache);
+            prompts.push_back(args.prompt);
+            return persona_engine::LLMResult::success(reply);
+        }
+    };
+
+    // 1. ratify_synthesis: P3 論点タイトル + すり替えチェック文言 + promptCache=false
+    CaptureCacheLLM ratify_llm(R"({"verdict":"accept","preservedIds":["pro-G1"],"missing":[],"reason":"ok"})");
+    RatifyArgs ra;
+    ra.position = position("A", "pro", "賛成", {ground("pro-G1", "unchallenged")});
+    ra.personaName = "宮本";
+    ra.synthesisText = "統合案";
+    ra.issueTitle = "ガチャ天井は必要か";
+    CHECK_EQ(ratify_synthesis(ratify_llm, ra).verdict, std::string("accept"));
+    CHECK_EQ(ratify_llm.caches.size(), std::size_t{1});
+    CHECK(!ratify_llm.caches[0]);
+    CHECK(ratify_llm.prompts[0].find("# 論点\nガチャ天井は必要か") != std::string::npos);
+    CHECK(ratify_llm.prompts[0].find("すり替えていないか") != std::string::npos);
+
+    // 2. resolve_fact_tension: promptCache=false
+    CaptureCacheLLM fact_llm("A");
+    ResolveFactArgs fa;
+    fa.theme = "議題";
+    fa.issue.title = "論点";
+    fa.positionA = ra.position;
+    fa.positionB = position("B", "con", "反対", {ground("con-G1", "unchallenged")});
+    fa.listExternalVoices = [](const std::vector<std::string>&, int) {
+        return std::vector<ContextVoice>{{"声1", "steam", std::nullopt}};
+    };
+    CHECK_EQ(resolve_fact_tension(fact_llm, fa).status, std::string("resolved"));
+    CHECK_EQ(fact_llm.caches.size(), std::size_t{1});
+    CHECK(!fact_llm.caches[0]);
+
+    // 3. generate_dialectic_summary: promptCache=false
+    CaptureCacheLLM summary_llm(R"({"summary":"要約","nextChecks":[]})");
+    DialecticSummaryArgs sa;
+    sa.theme = "議題";
+    sa.settlementTable = "## 論点 1「x」【論破】";
+    CHECK(generate_dialectic_summary(summary_llm, sa).has_value());
+    CHECK_EQ(summary_llm.caches.size(), std::size_t{1});
+    CHECK(!summary_llm.caches[0]);
+
+    // 4. judge_position_stance: promptCache=false
+    CaptureCacheLLM stance_llm("yes");
+    JudgePositionStanceArgs ja;
+    ja.issue.title = "論点";
+    ja.claim = "賛成する";
+    CHECK_EQ(judge_position_stance(stance_llm, ja), std::string("yes"));
+    CHECK_EQ(stance_llm.caches.size(), std::size_t{1});
+    CHECK(!stance_llm.caches[0]);
 }
 
 DI_TEST_MAIN()
