@@ -104,6 +104,13 @@ struct Plan {
     std::vector<Market> markets;
 };
 
+/** 人格が持ちうる関心 1 つの名前と意味 (Histrio の遊び手の関心カタログの写し)。 */
+struct ConcernInfo {
+    std::string id;
+    std::string label;
+    std::string meaning;
+};
+
 /** Histrio の経験エンジンが持つ関心 1 つの強さ (0..1)。 */
 struct PersonaConcern {
     std::string id;

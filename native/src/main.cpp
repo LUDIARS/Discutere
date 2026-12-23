@@ -800,6 +800,7 @@ int run_server() {
         sd.loadPersonas = [] {
             return opinion_survey::load_personas(integrations::HistrioClient(env::get_nonempty("HISTRIO_URL").value_or("")), sidecar::repo_root());
         };
+        sd.loadConcerns = [] { return opinion_survey::load_concerns(sidecar::repo_root()); };
         opinion_survey::set_survey_deps(std::move(sd));
         app->mount("/", opinion_survey::survey_routes());
         log::info("  opinion-survey: /survey (loopback) — アンケート型の意見分析");

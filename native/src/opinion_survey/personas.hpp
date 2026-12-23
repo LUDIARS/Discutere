@@ -49,6 +49,9 @@ struct ExperiencePersona {
 };
 std::vector<PersonaTrait> experience_traits(const std::vector<ExperiencePersona>& personas, const std::string& source);
 std::vector<ExperiencePersona> parse_bundled_experience(const Json& document);
+/** 写しにある遊び手の関心の一覧。遊び手の写しでなければ std::runtime_error。 */
+std::vector<ConcernInfo> parse_concerns(const Json& document);
+std::vector<ConcernInfo> load_concerns(const std::string& repo_root);
 
 struct PersonaLoad {
     std::vector<PersonaTrait> traits;

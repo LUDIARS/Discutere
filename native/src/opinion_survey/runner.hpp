@@ -19,6 +19,8 @@ struct SurveyDeps {
     /** KG に取り込み済みの感想の検索 (無ければ貼り付けた感想だけを使う)。 */
     flow::ListExternalVoicesFn listExternalVoices;
     std::function<PersonaLoad()> loadPersonas;
+    /** 軸の stakes に使える関心の一覧。 */
+    std::function<std::vector<ConcernInfo>()> loadConcerns;
     SurveyOptions options;
     /** 1 調査で使う感想の上限。 */
     int maxVoices = 120;

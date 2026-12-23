@@ -2,6 +2,7 @@
 #include <atomic>
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 #include "check.hpp"
 #include "base/env.hpp"
@@ -24,7 +25,7 @@ std::string repo_root() { return env::get("DI_REPO_ROOT").value_or(".."); }
 
 Plan complete_plan(FakeLlm& llm) {
     Elicitor elicitor(llm, std::nullopt);
-    return elicitor.fill_rules(elicitor.design({"天井を下げるか", "", "", {}, {}}));
+    return elicitor.fill_rules(elicitor.design({"天井を下げるか", "", "", {}, {}}, known_concerns()));
 }
 
 } // namespace
@@ -54,6 +55,20 @@ TEST_CASE("a broken reply is asked again once with the reason, then given up") {
     llm.stages.clear();
     CHECK_THROWS(complete_plan(llm));
     CHECK_EQ(llm.stages.size(), 2u);
+}
+
+TEST_CASE("the design prompt lists the concerns, and one nobody has is asked again") {
+    FakeLlm llm;
+    int n = 0;
+    llm.override_["design"] = [&](const std::string& prompt) {
+        for (const auto& c : known_concerns()) CHECK(str::contains(prompt, "- " + c.id + ": " + c.label + " (" + c.meaning + ")"));
+        auto design = design_json();
+        if (n++ == 0) design["axes"][1]["stakes"][0]["concern"] = "deadline";
+        else CHECK(str::contains(prompt, "一覧に無い関心があります: deadline"));
+        return json_stringify(design);
+    };
+    CHECK_EQ(complete_plan(llm).axes[1].stakes[0].concern, std::string("continuity"));
+    CHECK_EQ(n, 2);
 }
 
 TEST_CASE("a policy without a side effect is refused") {
@@ -141,7 +156,7 @@ TEST_CASE("bundled personas load without Histrio and only add differences betwee
     const auto load = load_personas(integrations::HistrioClient(""), repo_root());
     CHECK_EQ(load.source, std::string("bundled"));
     CHECK_EQ(load.experienceSource, std::string("bundled"));
-    CHECK_EQ(load.traits.size(), 36u);
+    CHECK_EQ(load.traits.size(), 60u);
     for (std::size_t axis = 0; axis < RESPONDENT_AXES.size(); ++axis) {
         double sum = 0, widest = 0;
         for (const auto& t : load.traits) {
@@ -152,12 +167,47 @@ TEST_CASE("bundled personas load without Histrio and only add differences betwee
         if (axis <= 2) CHECK(widest > 0.1);
     }
     const auto lived = std::ranges::count_if(load.traits, [](const PersonaTrait& t) { return !t.concerns.empty(); });
-    CHECK_EQ(lived, 24);
+    CHECK_EQ(lived, 48);
+
+    // 指示文に載せる関心は、どの人格も持ち、どれも人によって強さが違う。
+    CHECK(load.experienceVersion.starts_with("concerns-player-"));
+    const auto concerns = load_concerns(repo_root());
+    CHECK_EQ(concerns.size(), 13u);
+    for (std::size_t c = 0; c < concerns.size(); ++c) {
+        std::set<double> strengths;
+        for (const auto& t : load.traits) {
+            if (t.concerns.empty()) continue;
+            CHECK_EQ(t.concerns.size(), concerns.size());
+            CHECK_EQ(t.concerns[c].id, concerns[c].id);
+            strengths.insert(t.concerns[c].seek + t.concerns[c].guard);
+        }
+        CHECK(strengths.size() >= 4);
+    }
+}
+
+TEST_CASE("every respondent carries both a script and lived experiences") {
+    FakeLlm llm;
+    const auto plan = complete_plan(llm);
+    const auto personas = load_personas(integrations::HistrioClient(""), repo_root()).traits;
+    std::set<std::size_t> scripts, lives;
+    for (const auto& r : run_survey(plan, {personas, {}}, {}, 2000, 2, 3)) {
+        CHECK(r.scriptPersona.has_value());
+        CHECK(personas[*r.scriptPersona].concerns.empty());
+        CHECK(!personas[r.persona].concerns.empty());
+        scripts.insert(*r.scriptPersona);
+        lives.insert(r.persona);
+    }
+    CHECK_EQ(scripts.size(), 12u);
+    CHECK_EQ(lives.size(), 48u);
+}
+
+TEST_CASE("a copy of maker personas is refused") {
+    CHECK_THROWS(parse_concerns({{"version", "concerns-2026-12-22.1"}, {"personas", Json::array()}}));
 }
 
 TEST_CASE("live personas come from Histrio, and one missing type falls back as a whole") {
     auto router = std::make_shared<http::Router>();
-    std::atomic<bool> missing{false};
+    std::atomic<bool> missing{false}, makers{false};
     router->get("/v1/script-patterns", [](http::Request&) {
         auto bundled = parse_json_or_throw(*fs::read_file(repo_root() + "/data/opinion-survey/histrio-patterns.json", 1u << 18));
         for (auto& p : bundled["patterns"]) {
@@ -171,10 +221,13 @@ TEST_CASE("live personas come from Histrio, and one missing type falls back as a
     router->get("/v1/personas/:id/profile", [&](http::Request& req) {
         const auto id = req.param("id");
         if (missing && id == "tpl-survey-07") return http::Response::json({{"error", "none"}}, 404);
+        Json concerns = Json::array();
+        for (const auto& c : load_concerns(repo_root())) concerns.push_back({{"id", c.id}, {"seek", 0.5}, {"guard", 0.2}});
+        if (makers) concerns.erase(concerns.begin() + 8, concerns.end());  // 遊び手の 5 つが無い、作り手の人格。
         return http::Response::json({{"id", id}, {"namespace", "di"}, {"script_pattern_id", "until"}, {"script_pattern_version", "live-1"},
                                      {"opinion_engine", "experience"},
                                      {"constitution", {{"catalog_version", "concerns-live"}, {"rigidity", 0.4},
-                                                       {"concerns", Json::array({{{"id", "novelty"}, {"seek", 0.5}, {"guard", 0.2}}})}}}});
+                                                       {"concerns", concerns}}}});
     });
     http::Server server(http::ServerOptions{.port = 0}, router);
     server.start();
@@ -188,6 +241,11 @@ TEST_CASE("live personas come from Histrio, and one missing type falls back as a
     CHECK_EQ(partial.source, std::string("histrio"));
     CHECK_EQ(partial.experienceSource, std::string("bundled"));
     CHECK(str::contains(partial.note, "tpl-survey-07"));
+    missing = false;
+    makers = true;
+    const auto old = load_personas(histrio, repo_root());
+    CHECK_EQ(old.experienceSource, std::string("bundled"));
+    CHECK(str::contains(old.note, "遊び手の関心の一覧と合いません"));
 }
 
 TEST_CASE("concerns turn into axis preferences only through the stakes of that axis") {

@@ -64,7 +64,7 @@ test("registration upserts only the versioned templates in the Di namespace", as
 
 test("--survey registers the respondent types with the experience engine", async () => {
   const { templates } = JSON.parse(await readFile(new URL("../data/opinion-survey/persona-templates.json", import.meta.url), "utf8"));
-  assert.equal(templates.length, 24);
+  assert.equal(templates.length, 48);
   const requests = [];
   const server = createServer(async (request, response) => {
     const chunks = [];
@@ -82,7 +82,7 @@ test("--survey registers the respondent types with the experience engine", async
   }
   assert.deepEqual(requests, templates.map(({ id, name, description, histrio_seed }) => ({
     url: "/v1/personas?namespace=di",
-    body: { id, name, description, seed: histrio_seed, opinion_engine: "experience" },
+    body: { id, name, description, seed: histrio_seed, opinion_engine: "experience", standpoint: "player" },
   })));
   assert.ok(templates.every(({ id }) => id.startsWith("tpl-survey-")));
   await assert.rejects(run(process.execPath, [script, "--other"], { env: { HISTRIO_URL: "http://127.0.0.1:1" } }));
