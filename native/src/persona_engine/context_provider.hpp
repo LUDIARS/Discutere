@@ -96,15 +96,6 @@ public:
         return {};
     }
 
-    /**
-     * 指定 gap への「進行役への調整指示」を新しい順 limit 件、時系列 (古い→新しい) の本文配列で返す。
-     * 実装は任意 (既定は空)。
-     */
-    virtual std::vector<std::string> list_facilitator_directives(const std::string& /*workspace_id*/,
-                                                                 const std::string& /*gap_id*/, int /*limit*/) {
-        return {};
-    }
-
     virtual std::string propose_hypothesis(const ProposeHypothesisInput& input) = 0;
     virtual std::string post_utterance(const PostUtteranceInput& input) = 0;
 

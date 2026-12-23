@@ -82,48 +82,4 @@ TEST_CASE("sessions converge: facilitator.converge_now を scene 共有の議論
     CHECK_EQ(call(r, "POST", "/api/admin/sessions/zzz/converge").status, 404);
 }
 
-TEST_CASE("forum thread start: ID の検証・未注入は 503・起動不可の理由を返す") {
-    Env env;
-    const auto r = app();
-    CHECK_EQ(call(r, "POST", "/api/admin/forum/threads/123/start", "").body, std::string(R"({"error":"gateway not initialized"})"));
-    std::vector<std::string> seen;
-    api::set_gateway_thread_starter([&](const std::string& id) {
-        seen.push_back(id);
-        if (id == "9") return api::StartThreadResult{false, "outside managed forum"};
-        return api::StartThreadResult{true, ""};
-    });
-    CHECK_EQ(call(r, "POST", "/api/admin/forum/threads/abc/start", "").body, std::string(R"({"error":"invalid thread id"})"));
-    CHECK(seen.empty());
-    CHECK_EQ(call(r, "POST", "/api/admin/forum/threads/123/start", "").body, std::string(R"({"ok":true})"));
-    CHECK_EQ(call(r, "POST", "/api/admin/forum/threads/9/start", "").body, std::string(R"({"ok":false,"reason":"outside managed forum"})"));
-    CHECK_EQ(seen.size(), std::size_t(2));
-}
-
-TEST_CASE("seed-sweep: limit の解釈 (truthy・>0・最大 100)・失敗は 500") {
-    Env env;
-    std::vector<std::optional<double>> seen;
-    api::set_gateway_sweeper([&](std::optional<double> limit) {
-        seen.push_back(limit);
-        if (limit && *limit == 13) throw std::runtime_error("sweep failed");
-        return api::SweepResult{5, 2};
-    });
-    const auto r = app();
-    CHECK_EQ(call(r, "POST", "/api/admin/seed-sweep", R"({"limit":10})").body, std::string(R"({"ok":true,"scanned":5,"seeded":2})"));
-    call(r, "POST", "/api/admin/seed-sweep", R"({"limit":500})");
-    call(r, "POST", "/api/admin/seed-sweep", R"({"limit":0})");
-    call(r, "POST", "/api/admin/seed-sweep", R"({"limit":-3})");
-    call(r, "POST", "/api/admin/seed-sweep", R"({"limit":"7"})");
-    call(r, "POST", "/api/admin/seed-sweep", "broken");
-    CHECK_EQ(seen.size(), std::size_t(6));
-    CHECK_EQ(seen[0].value_or(-1), 10.0);
-    CHECK_EQ(seen[1].value_or(-1), 100.0);
-    CHECK(!seen[2].has_value());
-    CHECK(!seen[3].has_value());
-    CHECK_EQ(seen[4].value_or(-1), 7.0);
-    CHECK(!seen[5].has_value());
-    const auto res = call(r, "POST", "/api/admin/seed-sweep", R"({"limit":13})");
-    CHECK_EQ(res.status, 500);
-    CHECK_EQ(body_json(res)["error"], Json("sweep failed"));
-}
-
 DI_TEST_MAIN()

@@ -48,4 +48,4 @@ node --import tsx scripts/persona-engine-demo.ts
 | `npm run histrio:register-templates` | Histrio のテンプレートを登録する。 |
 | `npm run backup` | 設定済みの S3 バケットにバックアップする。 |
 
-[バックアップの復元](spec-fragments.ja.md#バックアップの復元) · [任意の Discord 連携とコマンド](discord.ja.md)
+[バックアップの復元](spec-fragments.ja.md#バックアップの復元)

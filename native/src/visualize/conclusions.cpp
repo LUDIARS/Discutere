@@ -4,7 +4,7 @@
 
 #include "base/strings.hpp"
 #include "crawler/sources/persona.hpp"
-#include "discord_hook/reactions.hpp"
+#include "opinion_scores/store.hpp"
 
 namespace di::visualize {
 
@@ -97,7 +97,7 @@ std::vector<ConclusionOpinion> top_opinions(sql::Database& raw, const std::strin
         ConclusionOpinion o;
         o.speaker = conclusion_speaker_label(u.opt_str("speaker_id"));
         o.content = u.str("raw_content");
-        o.score = discord_hook::get_opinion_score(raw, id);
+        o.score = opinion_scores::get_opinion_score(raw, id);
         if (ref) {
             o.source = ref->source;
             o.sourceUrl = ref->sourceUrl;

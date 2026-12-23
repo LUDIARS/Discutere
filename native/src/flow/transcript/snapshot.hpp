@@ -1,7 +1,7 @@
 #pragma once
 // 議論 1 件の表示用スナップショット (発話 + 投票/採択/止揚の印 + 結論 + ペーパー本文) を DB から組み立てる。
 //
-// GET /api/flow/:session/status と、議論終了時に Discord へ送るチャット風 HTML の両方がこれを使う
+// GET /api/flow/:session/status と、保存用のチャット風 HTML の両方がこれを使う
 // (画面とファイルが同じ中身を見せるため)。プロセス内の進行状態 (壁打ち・未来予測) は含めない。
 #include <optional>
 #include <string>

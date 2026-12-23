@@ -1,6 +1,6 @@
 # Headless 自動シード議論 (#63-66)
 
-Discord 投稿を起点にしない「自走議論」。 ジャンルやストアトレンドを種に AI 同士が
+人の投稿を起点にしない「自走議論」。 ジャンルやストアトレンドを種に AI 同士が
 議論し、 進行役 (facilitator) が止揚 (アウフヘーベン) 到達で締める。 生成された結論と
 その裏の論述データを後から辿れる。
 
@@ -16,9 +16,8 @@ store-trends ─┘   gap + session(scene=gap:*)   拡張→止揚判定→収�
 
 ## scene による headless 判定 (#63)
 
-- `scene=discord:<guild>/<channel>` → Discord に投稿する通常議論。
-- `scene=gap:<gapId>` → **headless**。 `discussion-bridge.postDiscussionToDiscord` は
-  `{ ok:false, skipped:true }` を返し、 caller は warn を出さず黙ってスキップ (ログ noise 除去)。
+- `scene=discord:<guild>/<channel>` → 過去に Discord で行った議論 (接続は撤去済み)。
+- `scene=gap:<gapId>` → **headless**。 外へ投稿せず core に残す。
 - `facilitator.listActiveDiscussions` は `discord:*` と `gap:*` の両方を駆動対象にする
   (これが無いと headless 議論が拡張/収束されない)。
 

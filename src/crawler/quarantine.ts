@@ -36,6 +36,25 @@ const NODE_COL: Record<(typeof NODE_KEYED)[number], string> = {
   discord_message_map: "target_id",
 };
 
+/**
+ * main に実在する退避対象テーブルだけを返す。discord_message_map は Discord 接続の撤去後に作った KG には無い
+ * (過去の KG の行は従来どおり退避する)。
+ */
+function presentTables<T extends TableName>(db: Database.Database, tables: readonly T[]): T[] {
+  const stmt = db.prepare("SELECT 1 FROM main.sqlite_master WHERE type='table' AND name = ?");
+  return tables.filter((t) => t !== "discord_message_map" || stmt.get(t) !== undefined);
+}
+
+/** 退避ファイルに行があるとき、戻す先の discord_message_map を用意する。 */
+function ensureMessageMap(db: Database.Database): void {
+  db.exec(
+    `CREATE TABLE IF NOT EXISTS main.discord_message_map (
+       message_id TEXT PRIMARY KEY, target_id TEXT NOT NULL, target_kind TEXT NOT NULL,
+       channel_id TEXT, created_at INTEGER NOT NULL
+     )`
+  );
+}
+
 export interface QuarantineCounts {
   sessions: number;
   utterances: number;
@@ -102,7 +121,7 @@ export function planQuarantine(
   counts.translation_proposals = count(
     `SELECT COUNT(*) c FROM translation_proposals WHERE utterance_id IN (${Usub})`
   );
-  for (const t of NODE_KEYED) {
+  for (const t of presentTables(db, NODE_KEYED)) {
     const col = NODE_COL[t];
     counts[t] = count(
       `SELECT COUNT(*) c FROM ${t} WHERE ${col} IN (${Usub}) OR ${col} IN (${S})`
@@ -180,13 +199,13 @@ export function quarantineSource(
     ).run(source, slug, workspaceId, now, kuzuPath());
 
     // 退避 (SELECT を arc へ複製)。削除前に全テーブルを写す。
-    for (const t of ARCHIVE_TABLES) {
+    for (const t of presentTables(db, ARCHIVE_TABLES)) {
       db.exec(`CREATE TABLE arc.${t} AS SELECT * FROM main.${t} WHERE ${whereFor(t, S, Usub)}`);
     }
 
     // 削除は依存順: utterance 参照 → utterances → session 参照 → sessions。
     for (const t of UTTERANCE_KEYED) db.exec(`DELETE FROM main.${t} WHERE ${whereFor(t, S, Usub)}`);
-    for (const t of NODE_KEYED) db.exec(`DELETE FROM main.${t} WHERE ${whereFor(t, S, Usub)}`);
+    for (const t of presentTables(db, NODE_KEYED)) db.exec(`DELETE FROM main.${t} WHERE ${whereFor(t, S, Usub)}`);
     db.exec(`DELETE FROM main.utterances WHERE session_id IN (${S})`);
     db.exec(`DELETE FROM main.affects WHERE session_id IN (${S})`);
     db.exec(`DELETE FROM main.sessions WHERE id IN (${S})`);
@@ -248,6 +267,7 @@ export function restoreQuarantine(
     db.exec("BEGIN");
     for (const t of ARCHIVE_TABLES) {
       if (!archTables.has(t)) continue;
+      if (t === "discord_message_map") ensureMessageMap(db);
       const before = (db.prepare(`SELECT COUNT(*) c FROM main.${t}`).get() as { c: number }).c;
       db.exec(`INSERT OR IGNORE INTO main.${t} SELECT * FROM arc.${t}`);
       const after = (db.prepare(`SELECT COUNT(*) c FROM main.${t}`).get() as { c: number }).c;

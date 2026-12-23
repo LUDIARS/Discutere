@@ -5,7 +5,7 @@
 //   - POST /internal/worker/register  { workerId, lictorPort, lictorPid? } : 起動時の自己登録
 //   - POST /internal/worker/utterance { reqId, workerId, text, usage? }   : 1 ターンの発話
 //
-// 認証ミドルウェア (userContext) より前に mount し、Discord/Cernere 認証は要求しない。代わりに呼び元を loopback に
+// 認証ミドルウェア (userContext) より前に mount し、利用者の認証は要求しない。代わりに呼び元を loopback に
 // 限定するガード (非 loopback は 403 {"error":"loopback only"}) を経路全体に噛ませる (H-1 多層防御)。
 // ルータは "/internal" に mount する前提 (パターンは "/worker/...")。WorkerPool は set_worker_pool で後から注入する。
 #include <memory>

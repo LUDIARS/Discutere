@@ -60,9 +60,7 @@ Discutere の「議論」を **4 つのフロー** に分けて定義するド�
 ## 3. タグ (機密 / 内部 / 運用 / 開発)
 
 テーマに付くメタ。**外部データ収集の可否**と**ディスカッションペーパーの補足内容**を
-決める「機密度 + 観点」タグ (現状の Di に無い新規概念)。Discord ではこれらも**フォーラムの
-適用タグ**として付与する (議論タイプ選択と同じ仕組み、§9)。意味は既存の方向タグ (現
-`discord.forum.improvementTagNames` / `funTagNames`) とは別。
+決める「機密度 + 観点」タグ (現状の Di に無い新規概念)。開始フォームで議論タイプと一緒に選ぶ (§9)。
 
 | タグ | 外部収集 (YouTube/Steam) | ディスカッションペーパー補足 | 備考 |
 |---|---|---|---|
@@ -215,15 +213,12 @@ Discutere の「議論」を **4 つのフロー** に分けて定義するド�
 
 1. **Di の簡素な WebUI** (loopback の 1 ページ。現 `spec/feature/web-chat.md` の `scene=web:` 系を流用)。
    テーマ入力時に**議論タイプ (フロー) を必須選択** + タグ選択。
-2. **Discord のフォーラム投稿を UI とする** (現 Gateway / フォーラム starter / `forum-monitor` を流用)。
-   フォーラムの**適用タグ**から **議論タイプ (フロー) とタグ (機密/内部/運用/開発) の両方**を取得する。
-3. **Slack (Socket Mode)** (`src/slack/`, 2026-06-16 実装)。公開 URL 不要の常時 WS。設定チャンネルへの
+2. **Slack (Socket Mode)** (`src/slack/`, 2026-06-16 実装)。公開 URL 不要の常時 WS。設定チャンネルへの
    トップレベル投稿をテーマに、スレッドへ Block Kit の select で議論タイプ → 進行量を選んで起動する。
    発話は `chat.postMessage` を persona 表示名で投稿、投票は `reactions.add` で可視化 (§12)。
    有効化は `slack.enabled` + `slack.appToken`(xapp-) + `slack.botToken`(xoxb-) + `slack.channelIds`。
 
-- **議論タイプ (議論 / 改善 / 学習 / 壁打ち) はテーマ投稿時に必須選択**。WebUI は選択 UI、Discord は
-  フォーラムタグで指定する。
+- **議論タイプ (議論 / 改善 / 学習 / 壁打ち) はテーマ投稿時に必須選択**。WebUI は選択 UI、Slack は select で指定する。
 - **壁打ちもこの議論タイプ選択で判断する** (発話内容からの自動判定ではなく、投稿時にフローとして
   選ぶ)。壁打ち選択時のみ §sparring の進行 (ユーザターン起点・上限付き・「まとめて」/「おわり」) に入る。
 - どの経路でも最初の投稿をテーマとして受信し (§discussion step 1)、タグ + 議論タイプを伴ってフローに入る。
@@ -274,9 +269,9 @@ Discutere の「議論」を **4 つのフロー** に分けて定義するド�
 ## 12. 議論精度・UX 改善 (2026-06-16)
 
 ユーザ要望に基づく 7 点の改善。トランスポート非依存の表示/投票/憑依ロジックは `src/flow/` に集約し、
-Discord (`src/flow/discord-live.ts`) と Slack (`src/slack/slack-live.ts`) の両露出面で共有する。
+Web と Slack (`src/slack/slack-live.ts`) で共有する。
 
-1. **進行量を議論ごとに毎回設定 (item1)**: WebUI (`/flow`) は数値入力。Discord/Slack は議論/改善の起動前に
+1. **進行量を議論ごとに毎回設定 (item1)**: WebUI (`/flow`) は数値入力。Slack は議論/改善の起動前に
    進行量 (ラウンド×ターン) の **select (プリセット) + 数値モーダル** を出して都度指定する。本文記法
    `ラウンド:N ターン:M` での明示指定があればそれを優先 (UI スキップ)。上限は `MAX_ROUNDS`/`MAX_TURNS_PER_ROUND`。
 2. **表示名「名前 (ロール名/憑依ペルソナ)」(item2)**: `src/flow/persona-display.ts` の `composeDisplayName`。
@@ -292,5 +287,4 @@ Discord (`src/flow/discord-live.ts`) と Slack (`src/slack/slack-live.ts`) の�
    `user_id` を同一人物アンカーとして `flow_persona` に upsert する。Di は質問票や回答からペルソナを
    生成しない。公開レビュー話者については既存 C1 採用 (`runAdoptFromKg`) を維持し、SteamID 等の公開
    platform ID を同一人物アンカーとして `論者#xxxxxx` へ仮名化する。C1 採用の起動口は
-   `/admin/personas` WebUI と Discord `/persona-generate` (admin only、名前は歴史的経緯で残るが
-   実体は採用トリガ) の 2 つ。
+   `/admin/personas` WebUI。

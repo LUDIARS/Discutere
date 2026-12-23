@@ -35,10 +35,9 @@
   <div class="hero">
     <h1>Discutere</h1>
     <p class="tagline">ゲームデザインの「意図された体験」と「観測された体験」を弁証法的対話で突き合わせる、
-      <strong>Discord-only の自走議論 ChatBot</strong>（コードネーム Discatier）。</p>
+      <strong>Web で動く自走議論ツール</strong>（コードネーム Discatier）。</p>
     <div class="badge-row">
       <span class="badge accent">Node.js 22+ / TypeScript (ESM)</span>
-      <span class="badge">discord.js v14 — Gateway 常時接続</span>
       <span class="badge">Hono :3100</span>
       <span class="badge">Kuzu(SQLite) + Event Log</span>
       <span class="badge">Anthropic SDK / Claude CLI / local LLM</span>
@@ -47,7 +46,7 @@
 
   <p class="lead">
     Discutere は「遊び（ゲーム）」をテーマに <strong>AI ペルソナ同士が自走で議論し、結論・止揚（アウフヘーベン）を生み出す</strong>
-    プラットフォームです。人間は Discord のフォーラムや平文チャットで議題を投げるだけ。分類器 → 議論エンジン → ファシリテーターが
+    プラットフォームです。人間はブラウザから議題を投げるだけ。分類器 → 議論エンジン → ファシリテーターが
     自動で議論を立て、進め、まとめます。生み出された議論はすべて <strong>次の議論の学習データ</strong>として知識グラフ（KG）に蓄積されます。
   </p>
 
@@ -66,7 +65,7 @@
     </div>
     <div class="card">
       <h3><span class="ico">⚖️</span> ファシリテーション</h3>
-      <p>論点を絞り、対立を止揚で統合し、収束を促す。収束したら Discord スレッドを lock + archive してまとめを転記。</p>
+      <p>論点を絞り、対立を止揚で統合し、収束を促す。</p>
     </div>
     <div class="card">
       <h3><span class="ico">🧠</span> 学習データ蓄積</h3>
@@ -82,7 +81,7 @@
     </div>
     <div class="card">
       <h3><span class="ico">💾</span> バックアップ</h3>
-      <p>KG + 全 SQLite を tar.gz 化して S3（Glacier 系）へ。月次自動 + 手動（CLI / slash）。</p>
+      <p>KG + 全 SQLite を tar.gz 化して S3（Glacier 系）へ。月次自動 + 手動（CLI）。</p>
     </div>
   </div>
 
@@ -101,8 +100,8 @@
   <p>LLM が呼ばれるのは <strong>3 か所だけ</strong>（<span class="llm-tag">①分類器</span>
     <span class="llm-tag">②ファシリテーター</span> <span class="llm-tag">③ペルソナ発話</span>）。
     発火制御（どのルールが・いつ・cooldown）は LLM ではなく <code>engine.ts</code> の決定論処理が担います。</p>
-  <div class="flow-diagram">Discord（人間 / 外部URL）
-   │  MessageCreate（bot発言は破棄）
+  <div class="flow-diagram">ブラウザ（人間）
+   │  HTTP
    ▼
 ┌──────────────┐  start_discussion?   ┌──────────────────────┐
 │ 分類器 #LLM① │ ───────────────────▶ │ Discatier Core (KG)  │ designGap / hypothesis / utterance
@@ -117,9 +116,9 @@
    発話 #LLM③ │ worker-pool（常駐 CLI）     │ facilitator #LLM②
              ▼                            ▼
        con/pro/opinion ペルソナ      拡張 / 収束 / 止揚 + まとめ
-             │ webhook で人間名投稿
+             │ 保存
              ▼
-        Discord（議論が流れる）</div>
+        ブラウザ（議論を表示）</div>
 
   <h2>議論フロー（4 種）</h2>
   <table>
@@ -135,10 +134,8 @@
 
   <h2>認証モデル（意図的設計）</h2>
   <div class="callout">
-    Discutere は <strong>半ローカルツール（Discord ギルド内限定の議論 ChatBot）</strong>。公開 SaaS ではないため
-    <strong>Cernere 認証は使わず、認証を Discord に依存</strong>させる。transport は Discord Gateway（WebSocket）常時接続で、
-    WS 接続自体が bot token 認証。認証境界 = <strong>bot token + admin-id allowlist</strong>（<code>DISCUTERE_DISCORD_ADMIN_IDS</code>）。
-    HTTP Interactions Endpoint / Ed25519 署名検証は撤去済み（2026-05-30 WS 再設計）。
+    Discutere は <strong>半ローカルツール</strong>。公開 SaaS ではないため <strong>Cernere 認証は使わず</strong>、
+    HTTP を loopback（127.0.0.1）に bind して本人の端末からだけ使う。
   </div>
 
   <h2>技術スタック</h2>
@@ -146,7 +143,6 @@
     <thead><tr><th>レイヤ</th><th>技術</th></tr></thead>
     <tbody>
       <tr><td>Runtime</td><td>Node.js 22+ / TypeScript (ESM)</td></tr>
-      <tr><td>Discord</td><td>discord.js v14 — Gateway (WS) 常時接続</td></tr>
       <tr><td>HTTP（管理 / dashboard）</td><td>Hono + @hono/node-server（port 3100）</td></tr>
       <tr><td>データ基盤</td><td>Discatier Core = Kuzu(SQLite) + イベントログ / サイドカー SQLite (Drizzle)</td></tr>
       <tr><td>LLM</td><td>Anthropic SDK 直叩き / Claude CLI（Lictor spawn）/ local OpenAI 互換</td></tr>

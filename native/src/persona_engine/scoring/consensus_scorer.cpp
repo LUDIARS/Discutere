@@ -9,7 +9,7 @@
 #include "base/strings.hpp"
 #include "base/time.hpp"
 #include "core/noise/exclusions.hpp"
-#include "discord_hook/reactions.hpp"
+#include "opinion_scores/store.hpp"
 #include "persona_engine/facilitator/facilitator.hpp"
 #include "persona_engine/facilitator/js_value.hpp"
 #include "persona_engine/index.hpp"
@@ -77,7 +77,7 @@ ConsensusScorer::ConsensusScorer(ConsensusScorerDeps deps) : deps_(std::move(dep
      ))");
     // TS は facilitator / reactions 側で確保済みの表を前提にしていた。単独で動かしても落ちないよう冪等に確保する。
     core::noise::ensure_exclusion_table(raw());
-    discord_hook::ensure_reaction_tables(raw());
+    opinion_scores::ensure_opinion_score_table(raw());
 }
 
 ConsensusScorer::~ConsensusScorer() { timer_.stop(); }
@@ -184,19 +184,6 @@ void ConsensusScorer::score_discussion(const Discussion& d) {
         const auto& c = candidates[static_cast<std::size_t>(v.i)];
         const auto score = static_cast<std::int64_t>(std::max(0.0, std::min(5.0, js_round(v.score))));
         record_score(c, v.agree, score, v.reasoning.value_or(""));
-        // 同意なら discord に 👍 (mapping + react がある時のみ)。
-        if (v.agree && score > 0 && deps_.react) {
-            const auto row = raw().get(
-                "SELECT message_id, channel_id FROM discord_message_map WHERE target_id = ? AND target_kind = 'utterance' ORDER BY "
-                "created_at DESC LIMIT 1",
-                {c.utteranceId});
-            if (!row || row->str("message_id").empty() || row->str("channel_id").empty()) continue;
-            try {
-                deps_.react({c.utteranceId, row->str("channel_id"), row->str("message_id"), CONSENSUS_EMOJI});
-            } catch (const std::exception& err) {
-                deps_.logger->warn(Json{{"utterance_id", c.utteranceId}, {"err", err.what()}}, "consensus scorer react failed");
-            }
-        }
     }
     deps_.logger->info(Json{{"gap_id", d.gapId}, {"scored", candidates.size()}}, "consensus scorer scored discussion");
 }

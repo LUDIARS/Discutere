@@ -32,10 +32,6 @@ struct WorkerPoolWorker {
     std::string model;
 };
 
-struct OpinionModel {
-    std::string model;
-    double weight = 0;
-};
 
 struct KnowledgeGraphEntry {
     std::string id;
@@ -254,17 +250,6 @@ struct DiscutereConfig {
         std::string model;
         double timeoutMs = 0;
     } classifier;
-    struct Discussion {
-        double expectedUtterances = 0;
-        double keymanCount = 0;
-        std::string facilitatorModel;
-        std::string keymanModel;
-        std::vector<OpinionModel> opinionModels;
-        double minTotal = 0;
-        double turnDelayMs = 0;
-        double continueTimeoutMs = 0;
-        double maxRounds = 0;
-    } discussion;
     struct {
         bool enabled = false;
         std::string workspace;
@@ -277,32 +262,6 @@ struct DiscutereConfig {
         std::vector<WorkerPoolWorker> workers;
         std::vector<std::string> excludeProviders;
     } workerPool;
-    struct Discord {
-        std::optional<std::string> botToken;
-        std::optional<std::string> applicationId;
-        std::vector<std::string> guildIds;
-        /** admin slash の認可 allowlist。空なら全 deny (安全 default) */
-        std::vector<std::string> adminIds;
-        /** 議論を依頼できる人 (spec/feature/requester-owner-only.md)。空なら adminIds、どちらも空なら全員拒否。 */
-        std::vector<std::string> requesterIds;
-        std::vector<std::string> discussionChannelIds;
-        std::vector<std::string> crawlChannelIds;
-        struct Forum {
-            bool enabled = true;
-            std::string summaryChannelName;
-            std::string dataLearningChannelName;
-            std::string managedCategoryName;
-            std::vector<std::string> improvementTagNames;
-            std::vector<std::string> funTagNames;
-            std::string discussionForumName;
-            /** guild ID ごとの議論フォーラム名。載っている guild だけ discussionForumName の代わりに使う。 */
-            std::map<std::string, std::string> discussionForumNameByGuild;
-        } forum;
-        struct GameFeedback {
-            bool enabled = true;
-            std::string categoryName;
-        } gameFeedback;
-    } discord;
     struct {
         bool enabled = false;
         std::string appToken;

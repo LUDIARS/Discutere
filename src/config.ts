@@ -133,7 +133,7 @@ export interface DiscutereConfig {
       /**
        * 自動クロールで使うソース群 (情報ゲートが複数ソースから集める)。既定 ["niconico"]。
        * youtube は API キーがあれば自動で加わる (gateBeforeFlow)。website/steam は URL/appId が
-       * テーマだけからは決まらないため自動経路では skip される (UI/Discord で明示指定時に使う)。
+       * テーマだけからは決まらないため自動経路では skip される (UI で明示指定時に使う)。
        */
       sources: string[];
       /** 学習データ充足とみなす外部の声の最小件数。これ未満ならクロールする。既定 3。 */
@@ -174,7 +174,7 @@ export interface DiscutereConfig {
     /**
      * ディスカッションペーパー レビューゲート (議論/改善の開始前に、ペーパー (議題ブリーフ) と
      * 集めた情報を人間が確認 → 自然文で調整 → 承認してから議論を始める)。
-     * 既定 false (= 従来どおり情報ゲート後に自動開始)。有効時は Discord スレッド返信 / Web UI で調整できる。
+     * 既定 false (= 従来どおり情報ゲート後に自動開始)。有効時は Web UI で調整できる。
      */
     paperReview: {
       /** 有効化 (Discord スレッド返信での調整を含む全経路)。既定 false (opt-in)。 */
@@ -444,32 +444,6 @@ export interface DiscutereConfig {
     timeoutMs: number;
   };
   /**
-   * 議論パーティ編成 (DiscussionDirector)。想定発話数から人数を算出し、
-   * 司会/キーマン(Opus 固定) + 意見(Sonnet:Haiku 重み抽選) を編成する。
-   * 賛否はターン時に決定。予算到達でユーザに続行/停止を問い、続行時は半数入替。
-   * spec/feature/discussion-party.md。
-   */
-  discussion: {
-    /** 想定発話数。人数算出 (max(minTotal, ceil(n/4)+1)) と続行ゲートの基準。 */
-    expectedUtterances: number;
-    /** キーマン人数 (Opus 固定、入替後もモデル維持)。 */
-    keymanCount: number;
-    /** 司会のモデル。 */
-    facilitatorModel: string;
-    /** キーマンのモデル。 */
-    keymanModel: string;
-    /** 意見メンバーのモデル重み抽選表 (既定 Sonnet:Haiku = 6:4)。 */
-    opinionModels: Array<{ model: string; weight: number }>;
-    /** 総人数の下限。 */
-    minTotal: number;
-    /** ターン間ディレイ ms (Discord 投稿ペース)。 */
-    turnDelayMs: number;
-    /** 続行/停止ボタンの応答待ち ms (無応答は停止)。 */
-    continueTimeoutMs: number;
-    /** ラウンド上限 (暴走ガード)。 */
-    maxRounds: number;
-  };
-  /**
    * 常駐ワーカープール (backend=worker-pool 時)。各ペルソナをサブスクの Lictor
    * セッションとして常駐させ、議論ターンを注入して発話を返させる。
    * spec/feature/persistent-worker-pool.md。
@@ -496,72 +470,8 @@ export interface DiscutereConfig {
      */
     excludeProviders: string[];
   };
-  discord: {
-    /** Gateway 接続用 bot token (未設定なら Gateway 起動を skip) */
-    botToken?: string;
-    /** slash command 登録用 application id (起動時自動登録に使用。未設定なら client.application.id を使う) */
-    applicationId?: string;
-    /**
-     * 運用する guild id 群。複数サーバ運用ではここに全 guild を列挙する。
-     * - slash command の即時登録 (guild commands) 先
-     * - guild ごとの discutere-monitor 状態カード設置先
-     * 空なら global command 登録 (反映に最大1時間) + monitor カードなしで動く。
-     * すべて同一 workspace (= 単一 KG) に集約される。
-     */
-    guildIds: string[];
-    /** admin slash (kill/status/backup) の認可 allowlist。空なら全 deny (安全 default) */
-    adminIds: string[];
-    /**
-     * 平文メッセージ (非 slash) を utterance として取り込む議論チャンネル id。
-     * 空なら取り込まない (安全 default — 無関係チャンネルのノイズ混入を防ぐ)。
-     * slash command は本リストに依らず常に処理される。
-     * スレッド内の発言は親チャンネルが本リストにあれば取り込む (自然な議論の継承)。
-     */
-    discussionChannelIds: string[];
-    /**
-     * 貼られた URL から外部議論データを取り込む「データクロール」 チャンネル id。
-     * 空ならクロール無効 (安全 default)。 取り込み結果は「データ追加」 通知チャンネルへ。
-     */
-    crawlChannelIds: string[];
-    /**
-     * フォーラム集約: guild 内の Forum チャンネルを「議論カテゴリ」として監視する。
-     * 各ポストの最初の投稿で議論を起こし、収束したらポストを archive+lock してクローズ、
-     * まとめを「まとめ投稿」チャンネルへ転記する。データ学習依頼 / まとめ投稿チャンネルは
-     * 起動時に自動作成する (Manage Channels 権限が必要)。
-     */
-    forum: {
-      /** フォーラム監視を有効化 (既定 true)。 */
-      enabled: boolean;
-      /** 収束まとめの転記先チャンネル名 (既定「まとめ投稿」)。 */
-      summaryChannelName: string;
-      /** データクロール依頼の入口チャンネル名 (既定「データ学習依頼」)。 */
-      dataLearningChannelName: string;
-      /** 自動作成チャンネルの親カテゴリ名 (既定「システム」)。 */
-      managedCategoryName: string;
-      /**
-       * 議論の方向性を決めるフォーラムタグ名 (部分一致)。
-       * improvement 系タグ → 「改善提案」方向、fun 系 → 「面白さ」方向。
-       * タグ無し / 未一致は既定で「面白さ」方向。
-       */
-      improvementTagNames: string[];
-      funTagNames: string[];
-      /** 起動時に ensure する議論フォーラム名 (既定「議論」)。定義済みフロータグを用意する。 */
-      discussionForumName: string;
-    };
-    /**
-     * ゲーム感想チャンネル。カテゴリ「ゲーム感想」配下のチャンネル (チャンネル名 =
-     * ゲームタイトル) に投稿された感想を、議論にせず意見データとして匿名収集する。
-     * カテゴリが無ければ起動時に作成する。spec/feature/game-feedback.md。
-     */
-    gameFeedback: {
-      /** 有効化 (既定 true)。 */
-      enabled: boolean;
-      /** 感想チャンネルの親カテゴリ名 (既定「ゲーム感想」)。 */
-      categoryName: string;
-    };
-  };
   /**
-   * Slack Socket Mode トランスポート (Discord と並ぶ第2入口)。
+   * Slack Socket Mode トランスポート 。
    * 公開 URL 不要・常時 WS で議論/改善/学習/壁打ちをスレッド上で回す。
    * appToken/botToken/channelIds が揃い enabled の時のみ起動 (安全 default)。
    */
@@ -660,23 +570,7 @@ interface RawFileConfig {
   llm?: Partial<DiscutereConfig["llm"]>;
   embedding?: Partial<DiscutereConfig["embedding"]>;
   classifier?: Partial<DiscutereConfig["classifier"]>;
-  discussion?: Partial<DiscutereConfig["discussion"]>;
   workerPool?: Partial<Omit<DiscutereConfig["workerPool"], "workers">> & { workers?: WorkerPoolWorker[] };
-  discord?: Partial<
-    Omit<
-      DiscutereConfig["discord"],
-      "adminIds" | "discussionChannelIds" | "crawlChannelIds" | "guildIds" | "forum" | "gameFeedback"
-    >
-  > & {
-    adminIds?: string[];
-    discussionChannelIds?: string[];
-    crawlChannelIds?: string[];
-    guildIds?: string[];
-    forum?: Partial<DiscutereConfig["discord"]["forum"]>;
-    gameFeedback?: Partial<DiscutereConfig["discord"]["gameFeedback"]>;
-    /** 後方互換: 旧 単数 guildId (guildIds に統合される) */
-    guildId?: string;
-  };
   slack?: Partial<Omit<DiscutereConfig["slack"], "channelIds" | "adminIds">> & {
     channelIds?: string[];
     adminIds?: string[];
@@ -792,13 +686,6 @@ function parseVoteLenses(envValue: string | undefined, fileValue: unknown): Vote
   const fromFile = coerce(fileValue);
   if (fromFile.length > 0) return fromFile;
   return [...DEFAULT_VOTE_LENSES];
-}
-
-/** 複数 guildIds と後方互換の単数 guildId を結合・重複排除する */
-function mergeGuildIds(list: string[], single: string | undefined): string[] {
-  const set = new Set(list);
-  if (single) set.add(single);
-  return [...set];
 }
 
 /** env (カンマ区切り) → file 配列 の順で読む文字列リスト。 trim + 空除外。 */
@@ -1206,31 +1093,6 @@ export function loadConfig(): DiscutereConfig {
       ),
       timeoutMs: pickNum(process.env.DISCUTERE_CLASSIFIER_TIMEOUT_MS, file.classifier?.timeoutMs, 30_000),
     },
-    discussion: {
-      expectedUtterances: pickNum(process.env.DISCUTERE_DISCUSSION_EXPECTED, file.discussion?.expectedUtterances, 20),
-      keymanCount: pickNum(process.env.DISCUTERE_DISCUSSION_KEYMEN, file.discussion?.keymanCount, 2),
-      facilitatorModel: pick(
-        process.env.DISCUTERE_DISCUSSION_FACILITATOR_MODEL,
-        file.discussion?.facilitatorModel,
-        "opus"
-      ),
-      keymanModel: pick(process.env.DISCUTERE_DISCUSSION_KEYMAN_MODEL, file.discussion?.keymanModel, "opus"),
-      opinionModels:
-        Array.isArray(file.discussion?.opinionModels) && file.discussion!.opinionModels.length > 0
-          ? file.discussion!.opinionModels
-          : [
-              { model: "sonnet", weight: 6 },
-              { model: "haiku", weight: 4 },
-            ],
-      minTotal: pickNum(process.env.DISCUTERE_DISCUSSION_MIN_TOTAL, file.discussion?.minTotal, 4),
-      turnDelayMs: pickNum(process.env.DISCUTERE_DISCUSSION_TURN_DELAY_MS, file.discussion?.turnDelayMs, 4_000),
-      continueTimeoutMs: pickNum(
-        process.env.DISCUTERE_DISCUSSION_CONTINUE_TIMEOUT_MS,
-        file.discussion?.continueTimeoutMs,
-        120_000
-      ),
-      maxRounds: pickNum(process.env.DISCUTERE_DISCUSSION_MAX_ROUNDS, file.discussion?.maxRounds, 5),
-    },
     workerPool: {
       enabled: pickBool(process.env.DISCUTERE_WORKER_POOL_ENABLED, file.workerPool?.enabled, false),
       workspace: pick(process.env.DISCUTERE_WORKER_POOL_WORKSPACE, file.workerPool?.workspace, "debate"),
@@ -1260,70 +1122,6 @@ export function loadConfig(): DiscutereConfig {
         process.env.DISCUTERE_WORKER_POOL_EXCLUDE_PROVIDERS,
         file.workerPool?.excludeProviders
       ),
-    },
-    discord: {
-      botToken: pickOpt(process.env.DISCUTERE_DISCORD_BOT_TOKEN, file.discord?.botToken),
-      applicationId: pickOpt(process.env.DISCUTERE_DISCORD_APPLICATION_ID, file.discord?.applicationId),
-      // guildIds: env (カンマ区切り) → file.guildIds → 後方互換で単数 guildId を1要素に。
-      guildIds: mergeGuildIds(
-        parseStringList(process.env.DISCUTERE_DISCORD_GUILD_IDS, file.discord?.guildIds),
-        pickOpt(process.env.DISCUTERE_DISCORD_GUILD_ID, file.discord?.guildId)
-      ),
-      adminIds: parseStringList(process.env.DISCUTERE_DISCORD_ADMIN_IDS, file.discord?.adminIds),
-      discussionChannelIds: parseStringList(
-        process.env.DISCUTERE_DISCORD_DISCUSSION_CHANNELS,
-        file.discord?.discussionChannelIds
-      ),
-      crawlChannelIds: parseStringList(
-        process.env.DISCUTERE_DISCORD_CRAWL_CHANNELS,
-        file.discord?.crawlChannelIds
-      ),
-      forum: {
-        enabled: pickBool(process.env.DISCUTERE_DISCORD_FORUM_ENABLED, file.discord?.forum?.enabled, true),
-        summaryChannelName: pick(
-          process.env.DISCUTERE_DISCORD_FORUM_SUMMARY_CHANNEL,
-          file.discord?.forum?.summaryChannelName,
-          "まとめ投稿"
-        ),
-        dataLearningChannelName: pick(
-          process.env.DISCUTERE_DISCORD_FORUM_DATA_CHANNEL,
-          file.discord?.forum?.dataLearningChannelName,
-          "データ学習依頼"
-        ),
-        managedCategoryName: pick(
-          process.env.DISCUTERE_DISCORD_FORUM_CATEGORY,
-          file.discord?.forum?.managedCategoryName,
-          "システム"
-        ),
-        improvementTagNames: parseStringList(
-          process.env.DISCUTERE_DISCORD_FORUM_IMPROVEMENT_TAGS,
-          file.discord?.forum?.improvementTagNames
-        ).length
-          ? parseStringList(
-              process.env.DISCUTERE_DISCORD_FORUM_IMPROVEMENT_TAGS,
-              file.discord?.forum?.improvementTagNames
-            )
-          : ["改善提案", "改善", "提案", "improvement"],
-        funTagNames: parseStringList(
-          process.env.DISCUTERE_DISCORD_FORUM_FUN_TAGS,
-          file.discord?.forum?.funTagNames
-        ).length
-          ? parseStringList(process.env.DISCUTERE_DISCORD_FORUM_FUN_TAGS, file.discord?.forum?.funTagNames)
-          : ["面白さ", "面白い", "おもしろさ", "fun"],
-        discussionForumName: pick(
-          process.env.DISCUTERE_DISCORD_FORUM_NAME,
-          file.discord?.forum?.discussionForumName,
-          "議論"
-        ),
-      },
-      gameFeedback: {
-        enabled: pickBool(process.env.DISCUTERE_DISCORD_GAME_FEEDBACK_ENABLED, file.discord?.gameFeedback?.enabled, true),
-        categoryName: pick(
-          process.env.DISCUTERE_DISCORD_GAME_FEEDBACK_CATEGORY,
-          file.discord?.gameFeedback?.categoryName,
-          "ゲーム感想"
-        ),
-      },
     },
     slack: {
       enabled: pickBool(process.env.DISCUTERE_SLACK_ENABLED, file.slack?.enabled, false),

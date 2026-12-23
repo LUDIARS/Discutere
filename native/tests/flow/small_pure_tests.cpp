@@ -11,9 +11,8 @@
 using namespace di;
 using namespace di::flow;
 
-TEST_CASE("redo text and decisions match Node") {
+TEST_CASE("redo decisions match Node") {
     const auto& r = w1e::pure()["redo"];
-    for (const auto& c : r["texts"]) CHECK_EQ(is_redo_text(c["t"].get<std::string>()), c["r"].get<bool>());
     for (const auto& c : r["decisions"]) {
         RedoInput in;
         if (!c["input"]["paper"].is_null())

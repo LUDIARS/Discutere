@@ -1,16 +1,9 @@
 # ディスカッションペーパー 編集ゲート (md 正本 + Notion 風編集)
 
-## Discord の回答受付 (2026-10-08)
-
-- スレッドへの通常投稿を回答として受け付ける。Discord の「返信」操作によるリプライは、宛先が Discutere 自身でも無視する。過去投稿の再走査も同じ扱い。
-- 準備中・レビュー中に受け付けた本文ありの回答には ☑️ を付ける。「ない」「はい」など編集を伴わない回答も受付を示すが、ペーパーは更新しない。
-- ☑️ は受付の印であり、編集成功や議論開始を意味しない。承認用の ✅ とは区別する。
-- 案内は「回答してください」「『開始』と回答」と表記する。
-
 議論/改善フローを始める **直前** に、ディスカッションペーパー (議題ブリーフ) と
 集めた情報を **人間が確認 → 編集 → 確定** してから議論を始めるゲート。
 ペルソナが議論する「前提」を人手で正してから走らせることで、議論の精度を上げる。
-Di 内の Web UI だけで Discord と同じ議論を回せる**正規フロー**の入口。
+Web UI で議論を回す**正規フロー**の入口。
 
 ## 入口 (チャット議論) と 議論一覧
 
@@ -51,16 +44,16 @@ Di 内の Web UI だけで Discord と同じ議論を回せる**正規フロー*
 
 ## 設定
 
-- `flow.paperReview.enabled` (既定 **false** = opt-in)。Discord スレッド返信での編集を含む全経路の有効化。
+- `flow.paperReview.enabled` (既定 **false** = opt-in)。Slack を含む全経路の有効化。
 - `flow.paperReview.webCanonical` (既定 **true**)。Web UI (`/flow`) を **常に編集ゲート経由の正規フロー**
-  にする。`enabled=false` でも Web の議論/改善は Notion 風編集を必ず通る (Discord は `enabled` に従う)。
+  にする。`enabled=false` でも Web の議論/改善は Notion 風編集を必ず通る。
   Web を従来の即時開始に戻すなら `false`。
 - `flow.paperReview.model` はペーパー編集に使うモデル (空なら LLM の既定モデル)。
 - `flow.paperReview.timeoutMs` は無操作の自動開始タイムアウト (既定 **0** = 無期限に承認を待つ。
   `>0` なら提示から `timeoutMs` 経過で草案のまま自動開始し、編集があるたび延長)。
 - env: `DISCUTERE_FLOW_PAPER_REVIEW_ENABLED` / `_WEB_CANONICAL` / `_MODEL` / `_TIMEOUT_MS`。
 - 対象フロー: `discussion` / `improvement`。`learning` / `sparring` は対象外。
-- ゲートを通さない時 (Discord で `enabled=false`) は従来どおり情報ゲート後にそのまま議論を自動開始する。
+- ゲートを通さない時は従来どおり情報ゲート後にそのまま議論を自動開始する。
 
 ## 流れ
 
@@ -76,7 +69,7 @@ Di 内の Web UI だけで Discord と同じ議論を回せる**正規フロー*
 
 ## 共有コア (`src/flow/paper-review.ts`)
 
-トランスポート非依存。Discord / Web の両方が使う。
+トランスポート非依存。
 
 - `buildPaperDraft(theme, tags, deps)` — `investigateTheme` でメカニクスを取り、タグから観点補足を
   作り、本文 md (`withDerivedBody`) と集めた情報サマリ (件数 + サンプル) を付けた草案を返す (永続化しない)。
@@ -89,7 +82,7 @@ Di 内の Web UI だけで Discord と同じ議論を回せる**正規フロー*
 - `coercePaperDraft(raw, fallback)` — Web の確定入力 (本文 md + tags) を `PaperDraft` に正規化
   (本文 md を最優先で正本化、不正タグ除去)。
 - `withDerivedBody` / `withDerivedStructure` — 構造化 ⇄ 本文 md の相互派生。
-- `renderPaperReview(draft, info)` — ペーパー + 情報サマリを人間向け markdown に (Discord 表示)。
+- `renderPaperReview(draft, info)` — ペーパー + 情報サマリを人間向け markdown に。
 - `isApprovalText(text)` — 「開始」「承認」「OK」「✅」等の承認語判定 (調整指示と区別)。
 
 ## ブロック / 版履歴 (`paper-blocks.ts` / `paper-revisions.ts`)
@@ -99,21 +92,6 @@ Di 内の Web UI だけで Discord と同じ議論を回せる**正規フロー*
 - `appendRevision` / `latestRevision` / `listRevisions` / `canRevert` / `revertLast` —
   session 単位の版履歴 (追記専用)。「戻す」は 1 手前の本文を新リビジョンとして積み直す
   (前進専用=監査ログを失わない)。サーバ再起動を跨いでも編集途中のペーパーが残る。
-
-## Discord (スレッド)
-
-`src/flow/discord-live.ts` + `src/discord-hook/gateway.ts`。
-
-1. フォーラム投稿で議論/改善が起動 → 情報ゲート後、`startPaperReview` が草案 + 情報サマリを
-   スレッドに投稿し、`paperReviewByThread` にレビュー待ちで登録する。
-2. スレッド返信を `handlePaperReviewReply` が処理 (壁打ちより優先):
-   - 承認語 (「開始」等) → `handlePaperReviewApproval` → 確定ペーパーで `runDiscussionDispatch` (= 議論開始)。
-   - それ以外 → `applyPaperEdit` で反映し、更新版ペーパーを再掲 (自動開始タイマーを延長)。
-3. 承認後は従来どおり完走 → 収束まとめを投稿。
-
-承認は **スレッド返信「開始」** または **✅ リアクション** で行う。✅ は `gateway` の
-`MessageReactionAdd` がレビュー中スレッド (`hasPaperReview`) を検知して `handlePaperReviewApproval`
-に回す (スコアリングより優先)。`timeoutMs>0` なら無操作で `timeoutMs` 経過後に草案のまま自動開始する。
 
 ## Web (`/flow`) — Notion 風ブロックエディタ (正規フロー)
 
@@ -168,11 +146,10 @@ spec: `spec/task/20260702_respec_from_fable/08-paper-provenance.md` / `09-paper-
   ②両論武装可能性 (LLM 小モデル判定: both/pro-only/con-only/neither) ③証拠バランス (機械計算のみ:
   `textToVector` の valence 極性分布 + source 偏り)。armable=both が minArmableIssues 未満 → 議論不適。
 - **議論不適時のフロー再提案**: 争点 0〜1 (材料あり) → 壁打ち / 材料不足 (極性偏り・声僅少) → 学習。
-  Web はレビューゲート画面の提案カード (「このまま議論開始」も可)、Discord は提案リプライ + 議論タイプ
-  選択メニュー再提示 (`FlowLiveHooks.onReproposeFlowType`、選び直すとレビュー待ちは破棄)。強行時は
+  Web はレビューゲート画面の提案カード (「このまま議論開始」も可)。強行時は
   `discussion_paper.debatability_json` (migration `flow_0016`) に記録し、結論に「議論適性: 低 (争点 n)」を併記。
 - **論点分解の前倒し (`# 論点` 節)**: 草案 md に論点が載り (両論注記付き)、人間が編集できる
-  (Web は固定フォームの「論点」欄 = 1 行 1 論点 / Discord は自然文調整)。`markdownToPaperDraft` が
+  (Web は固定フォームの「論点」欄 = 1 行 1 論点)。`markdownToPaperDraft` が
   `# 論点` → `issues[]` に復元 (注記は剥がす) し、承認時 `PaperOverride.issues` として runFlow へ。
   rounds エンジンではファシリテーター開幕プロンプトの参考論点として注入 (再分解しない)。
   人間編集後の承認時に再評価は走らせない (人間の判断が最終)。LLM 失敗はゲートを止めず
@@ -180,10 +157,9 @@ spec: `spec/task/20260702_respec_from_fable/08-paper-provenance.md` / `09-paper-
 
 ## 制約 / follow-up
 
-- 自動開始タイムアウトは `timeoutMs` で設定可 (既定 0 = 無期限に待つ)。Discord/Web ともサーバ側タイマー。
+- 自動開始タイムアウトは `timeoutMs` で設定可 (既定 0 = 無期限に待つ)。サーバ側タイマー。
 - 編集/確定は誰でも可 (匿名 workspace 方針。admin ゲートは設けない)。
 - クロール補佐は **収集済み KG の RAG 参照のみ** (編集中の KG 書込みはしない=単一writer衝突回避)。
   新規ソースの実クロールは議論開始前の情報ゲートが担う。
 - 自由編集で本文 md からメカニクス見出しを消すと構造化 mechanics は fallback を保つ (付随機能の取りこぼし防止)。
-- Discord は従来の構造化編集 (スレッド返信) のまま (ブロック編集は Web 専用)。本文 md は両経路で正本化される。
 - 個人データは扱わない (情報サマリ/根拠は出所付き・個人仮名のまま)。

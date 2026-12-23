@@ -198,26 +198,6 @@
         "model": "haiku",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "opus",
-        "opinionModels": [
-          {
-            "model": "sonnet",
-            "weight": 6
-          },
-          {
-            "model": "haiku",
-            "weight": 4
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -228,36 +208,6 @@
         "registerSettleMs": 4000,
         "workers": [],
         "excludeProviders": []
-      },
-      "discord": {
-        "guildIds": [],
-        "adminIds": [],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": true,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善提案",
-            "改善",
-            "提案",
-            "improvement"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "ゲーム感想"
-        }
       },
       "slack": {
         "enabled": false,
@@ -529,26 +479,6 @@
         "model": "haiku",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "opus",
-        "opinionModels": [
-          {
-            "model": "sonnet",
-            "weight": 6
-          },
-          {
-            "model": "haiku",
-            "weight": 4
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -560,40 +490,6 @@
         "registerSettleMs": 4000,
         "workers": [],
         "excludeProviders": []
-      },
-      "discord": {
-        "guildIds": [
-          "g1",
-          "g2",
-          "g3"
-        ],
-        "adminIds": [],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": true,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善提案",
-            "改善",
-            "提案",
-            "improvement"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "ゲーム感想"
-        }
       },
       "slack": {
         "enabled": false,
@@ -846,22 +742,6 @@
         "model": "cls-x",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "keyman-x",
-        "opinionModels": [
-          {
-            "model": "m1",
-            "weight": 3
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -882,39 +762,6 @@
         "excludeProviders": [
           "codex"
         ]
-      },
-      "discord": {
-        "botToken": "fake-discord-token",
-        "guildIds": [
-          "g1",
-          "g2"
-        ],
-        "adminIds": [
-          "u1"
-        ],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": false,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善X"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "感想"
-        }
       },
       "slack": {
         "enabled": true,
@@ -1182,22 +1029,6 @@
         "model": "cls-x",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "keyman-x",
-        "opinionModels": [
-          {
-            "model": "m1",
-            "weight": 3
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -1218,39 +1049,6 @@
         "excludeProviders": [
           "codex"
         ]
-      },
-      "discord": {
-        "botToken": "fake-discord-token",
-        "guildIds": [
-          "g1",
-          "g2"
-        ],
-        "adminIds": [
-          "u1"
-        ],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": false,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善X"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "感想"
-        }
       },
       "slack": {
         "enabled": true,
@@ -1491,26 +1289,6 @@
         "model": "haiku",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "opus",
-        "opinionModels": [
-          {
-            "model": "sonnet",
-            "weight": 6
-          },
-          {
-            "model": "haiku",
-            "weight": 4
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -1521,36 +1299,6 @@
         "registerSettleMs": 4000,
         "workers": [],
         "excludeProviders": []
-      },
-      "discord": {
-        "guildIds": [],
-        "adminIds": [],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": true,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善提案",
-            "改善",
-            "提案",
-            "improvement"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "ゲーム感想"
-        }
       },
       "slack": {
         "enabled": false,
@@ -1785,26 +1533,6 @@
         "model": "haiku",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "opus",
-        "opinionModels": [
-          {
-            "model": "sonnet",
-            "weight": 6
-          },
-          {
-            "model": "haiku",
-            "weight": 4
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -1815,36 +1543,6 @@
         "registerSettleMs": 4000,
         "workers": [],
         "excludeProviders": []
-      },
-      "discord": {
-        "guildIds": [],
-        "adminIds": [],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": true,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善提案",
-            "改善",
-            "提案",
-            "improvement"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "ゲーム感想"
-        }
       },
       "slack": {
         "enabled": false,
@@ -2079,26 +1777,6 @@
         "model": "haiku",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "opus",
-        "opinionModels": [
-          {
-            "model": "sonnet",
-            "weight": 6
-          },
-          {
-            "model": "haiku",
-            "weight": 4
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -2109,36 +1787,6 @@
         "registerSettleMs": 4000,
         "workers": [],
         "excludeProviders": []
-      },
-      "discord": {
-        "guildIds": [],
-        "adminIds": [],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": true,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善提案",
-            "改善",
-            "提案",
-            "improvement"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "ゲーム感想"
-        }
       },
       "slack": {
         "enabled": false,
@@ -2373,26 +2021,6 @@
         "model": "haiku",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "opus",
-        "opinionModels": [
-          {
-            "model": "sonnet",
-            "weight": 6
-          },
-          {
-            "model": "haiku",
-            "weight": 4
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -2403,36 +2031,6 @@
         "registerSettleMs": 4000,
         "workers": [],
         "excludeProviders": []
-      },
-      "discord": {
-        "guildIds": [],
-        "adminIds": [],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": true,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善提案",
-            "改善",
-            "提案",
-            "improvement"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "ゲーム感想"
-        }
       },
       "slack": {
         "enabled": false,
@@ -2702,26 +2300,6 @@
         "model": "haiku",
         "timeoutMs": 30000
       },
-      "discussion": {
-        "expectedUtterances": 20,
-        "keymanCount": 2,
-        "facilitatorModel": "opus",
-        "keymanModel": "opus",
-        "opinionModels": [
-          {
-            "model": "sonnet",
-            "weight": 6
-          },
-          {
-            "model": "haiku",
-            "weight": 4
-          }
-        ],
-        "minTotal": 4,
-        "turnDelayMs": 4000,
-        "continueTimeoutMs": 120000,
-        "maxRounds": 5
-      },
       "workerPool": {
         "enabled": false,
         "workspace": "debate",
@@ -2732,36 +2310,6 @@
         "registerSettleMs": 4000,
         "workers": [],
         "excludeProviders": []
-      },
-      "discord": {
-        "guildIds": [],
-        "adminIds": [],
-        "requesterIds": [],
-        "discussionChannelIds": [],
-        "crawlChannelIds": [],
-        "forum": {
-          "enabled": true,
-          "summaryChannelName": "まとめ投稿",
-          "dataLearningChannelName": "データ学習依頼",
-          "managedCategoryName": "システム",
-          "improvementTagNames": [
-            "改善提案",
-            "改善",
-            "提案",
-            "improvement"
-          ],
-          "funTagNames": [
-            "面白さ",
-            "面白い",
-            "おもしろさ",
-            "fun"
-          ],
-          "discussionForumName": "議論"
-        },
-        "gameFeedback": {
-          "enabled": true,
-          "categoryName": "ゲーム感想"
-        }
       },
       "slack": {
         "enabled": false,

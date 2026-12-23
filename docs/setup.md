@@ -35,7 +35,7 @@ From a second terminal, check the [HTTP API](api.md) at the default address.
 curl -fsS http://127.0.0.1:3110/health
 ```
 
-Expect `{"status":"ok","service":"discutere"}`. In development the server skips the Gateway when no bot token is configured. Production startup requires a token. See [Discord integration](discord.md).
+Expect `{"status":"ok","service":"discutere"}`.
 
 PDF and DOCX extraction and backup archive creation use separate processes. See [optional tool setup](commands.md).
 

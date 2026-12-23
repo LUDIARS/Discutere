@@ -1,18 +1,16 @@
-// 議論終了時に Discord へ送るまとめ + チャット風 HTML のうち、DB から組み立てる部分 (snapshot / discord message) の確認。
+// 議論の書き出し (まとめ + チャット風 HTML) のうち、DB から組み立てる部分の確認。
 #include "check.hpp"
 #include "w2h_support.hpp"
 
 #include "base/strings.hpp"
 #include "flow/db/connection.hpp"
-#include "flow/transcript/discord_message.hpp"
+#include "flow/transcript/html.hpp"
 #include "flow/transcript/snapshot.hpp"
 
 using namespace di;
 using namespace di::flow::transcript;
 
 namespace {
-
-bool has(const std::string& s, std::string_view needle) { return s.find(needle) != std::string::npos; }
 
 void seed(const std::string& sid) {
     auto db = flow::db::get_flow_db();
@@ -60,18 +58,10 @@ TEST_CASE("snapshot: 発話・投票・採択・結論を status と同じ形で
     CHECK(!none.hasConclusionRow);
 }
 
-TEST_CASE("discord message: DB からまとめと HTML 添付を 1 通に組む") {
-    w2h::TempFlowDb tmp;
-    seed("forum-s");
-    const auto msg = build_transcript_message(TranscriptMessageInput{"12345", "forum-s", "テーマ", "企画/議論", 1700000000000});
-    CHECK(has(msg.body["content"].get<std::string>(), "**結論**\n結論です"));
-    CHECK(msg.body["allowed_mentions"]["parse"].empty());
-    CHECK_EQ(msg.file.name, std::string("discussion-12345.html"));
-    CHECK_EQ(msg.file.content_type, std::string("text/html; charset=utf-8"));
-    CHECK(has(msg.file.data, "賛成です &lt;b&gt;"));
-    CHECK(has(msg.file.data, "<span class=\"mark vote\">投票 2</span><span class=\"mark win\">採択</span>"));
-    CHECK_EQ(transcript_file_name("a/../b c"), std::string("discussion-a____b_c.html"));
-    CHECK_EQ(transcript_file_name(""), std::string("discussion-thread.html"));
+TEST_CASE("書き出しのファイル名は安全な文字だけにする") {
+    CHECK_EQ(transcript_file_stem("a/../b c"), std::string("discussion-a____b_c"));
+    CHECK_EQ(transcript_file_stem(""), std::string("discussion-session"));
+    CHECK_EQ(transcript_file_stem(std::string(100, 'x')), "discussion-" + std::string(64, 'x'));
 }
 
 DI_TEST_MAIN()

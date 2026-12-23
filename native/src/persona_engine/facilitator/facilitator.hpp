@@ -7,7 +7,7 @@
 //  - 参加 persona が maxPersonas を超えた → 議論を要約して収束、 gap を closed に
 // gap が closed になるまで存在する (= 収束したら当該 session の管理を終える)。
 //
-// 投稿は contextProvider.post_utterance を通すので、既存の Discord relay に乗る。
+// 投稿は contextProvider.post_utterance を通す。
 // 定期実行は global_scheduler() で起こし、仕事 (DB + LLM) は background_executor() で走らせる (periodic.hpp)。
 #include <cstdint>
 #include <functional>

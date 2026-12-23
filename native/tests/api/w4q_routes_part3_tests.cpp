@@ -11,7 +11,7 @@ TEST_CASE("web-chat: POST の入力検証・コマンド・分類器の起動と
     std::string last_title;
     api::WebChatDeps deps;
     deps.workspaceId = "ws";
-    deps.classifyInboundMessage = [&](const discord_hook::DiscordAutoDiscussionInput& in) {
+    deps.classifyInboundMessage = [&](const auto_discussion::AutoDiscussionInput& in) {
         ++classified;
         last_title = in.forumTitle.value_or("");
         CHECK_EQ(in.guildId, std::string("web"));
@@ -21,7 +21,7 @@ TEST_CASE("web-chat: POST の入力検証・コマンド・分類器の起動と
         c->raw().exec("INSERT INTO sessions (id, workspace_id, title, started_at, scene, created_at, updated_at) VALUES ('sgx', 'ws', "
                       "'discussion-of-gap:gx', 1, 'web:room1', 1, 1)");
         c->close();
-        return discord_hook::StarterResult{true};
+        return auto_discussion::StarterResult{true};
     };
     api::set_web_chat_deps(deps);
     const auto root = root_app(env);
@@ -61,7 +61,7 @@ TEST_CASE("web-chat: POST の入力検証・コマンド・分類器の起動と
     c->close();
 
     // 分類器の例外は seeded=false (落ちない)
-    deps.classifyInboundMessage = [](const discord_hook::DiscordAutoDiscussionInput&) -> discord_hook::StarterResult {
+    deps.classifyInboundMessage = [](const auto_discussion::AutoDiscussionInput&) -> auto_discussion::StarterResult {
         throw std::runtime_error("llm down");
     };
     api::set_web_chat_deps(deps);

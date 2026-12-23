@@ -1,13 +1,11 @@
 #pragma once
 // 合意スコアラー (FEATURE ③+④, src/persona-engine/scoring/consensus-scorer.ts) — 各意見発話 (AI persona も人間も同一に) を
-// AI が評価し、議論の総意が同意する意見には 👍 リアクション + 合意スコアを記録する。
+// AI が評価し、議論の総意が同意する意見に合意スコアを記録する。
 //
 // - open な議論 (discussion-of-gap) ごとに、未採点の意見発話 (persona / 人間、ext: と facilitator persona は除外) を
 //   最大 8 件集めて 1 回の LLM 呼び出しで合意判定する。
 // - 同意された意見は consensus_scores.score に積み、既存 opinion_scores にも加点する。
-// - discord_message_map に対応 message があり react があれば 👍 を付ける。
 // 人間と AI の発話は完全に同一レイヤで評価する (区別しない)。
-#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,23 +18,13 @@
 
 namespace di::persona_engine::scoring {
 
-inline constexpr const char* CONSENSUS_EMOJI = "👍";
 /** 1 回の LLM 呼び出しで採点する意見の最大数。 */
 inline constexpr int MAX_CANDIDATES = 8;
-
-struct ConsensusReactInput {
-    std::string utteranceId;
-    std::string channelId;
-    std::string messageId;
-    std::string emoji;
-};
 
 struct ConsensusScorerDeps {
     std::shared_ptr<core::Core> core;
     LLMClientPtr llm;
     double intervalMs = 0;
-    /** discord メッセージへ 👍 を付ける (任意)。失敗 (例外) は warn して続ける。 */
-    std::function<void(const ConsensusReactInput&)> react;
     /** 省略時は console_logger()。 */
     std::shared_ptr<Logger> logger;
     /** ワークスペース (TS でも未使用。gap から自然に絞られる)。 */

@@ -5,7 +5,7 @@
 # 旧 catalog にあった定義をそのまま移設したもの。
 services:
   - code: discutere
-    name: Discutere (Discord 議論)
+    name: Discutere (議論)
     domain: di${DOMAIN_ROOT}
     tier: saas
     project_code: discutere

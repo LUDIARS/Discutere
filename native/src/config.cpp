@@ -219,16 +219,6 @@ struct Loader {
         return flow::DEFAULT_VOTE_LENSES();
     }
 
-    /** 複数 guildIds と後方互換の単数 guildId を結合・重複排除する */
-    static std::vector<std::string> merge_guild_ids(const std::vector<std::string>& list, const OptStr& single) {
-        std::vector<std::string> out;
-        std::unordered_set<std::string> seen;
-        for (const auto& s : list)
-            if (seen.insert(s).second) out.push_back(s);
-        if (single && !single->empty() && seen.insert(*single).second) out.push_back(*single);
-        return out;
-    }
-
     std::string resolve(std::string_view p) const { return resolve_from(cwd, p); }
 };
 
@@ -512,30 +502,6 @@ DiscutereConfig load_config(const LoadOptions& options) {
     c.classifier.model = L::pick(e("DISCUTERE_CLASSIFIER_MODEL"), x.f({"classifier", "model"}), "haiku");
     c.classifier.timeoutMs = L::pick_num(e("DISCUTERE_CLASSIFIER_TIMEOUT_MS"), x.f({"classifier", "timeoutMs"}), 30'000);
 
-    c.discussion.expectedUtterances = L::pick_num(e("DISCUTERE_DISCUSSION_EXPECTED"), x.f({"discussion", "expectedUtterances"}), 20);
-    c.discussion.keymanCount = L::pick_num(e("DISCUTERE_DISCUSSION_KEYMEN"), x.f({"discussion", "keymanCount"}), 2);
-    c.discussion.facilitatorModel = L::pick(e("DISCUTERE_DISCUSSION_FACILITATOR_MODEL"), x.f({"discussion", "facilitatorModel"}), "opus");
-    c.discussion.keymanModel = L::pick(e("DISCUTERE_DISCUSSION_KEYMAN_MODEL"), x.f({"discussion", "keymanModel"}), "opus");
-    if (const Json* om = x.f({"discussion", "opinionModels"}); om && om->is_array() && !om->empty()) {
-        for (const auto& m : *om) {
-            if (!m.is_object()) {
-                c.discussion.opinionModels.push_back({});
-                continue;
-            }
-            c.discussion.opinionModels.push_back({json_string(m, "model"), json_number(m, "weight")});
-        }
-    } else {
-        c.discussion.opinionModels = {
-            {"sonnet", 6},
-            {"haiku", 4},
-        };
-    }
-    c.discussion.minTotal = L::pick_num(e("DISCUTERE_DISCUSSION_MIN_TOTAL"), x.f({"discussion", "minTotal"}), 4);
-    c.discussion.turnDelayMs = L::pick_num(e("DISCUTERE_DISCUSSION_TURN_DELAY_MS"), x.f({"discussion", "turnDelayMs"}), 4'000);
-    c.discussion.continueTimeoutMs =
-        L::pick_num(e("DISCUTERE_DISCUSSION_CONTINUE_TIMEOUT_MS"), x.f({"discussion", "continueTimeoutMs"}), 120'000);
-    c.discussion.maxRounds = L::pick_num(e("DISCUTERE_DISCUSSION_MAX_ROUNDS"), x.f({"discussion", "maxRounds"}), 5);
-
     auto& wp = c.workerPool;
     wp.enabled = L::pick_bool(e("DISCUTERE_WORKER_POOL_ENABLED"), x.f({"workerPool", "enabled"}), false);
     wp.workspace = L::pick(e("DISCUTERE_WORKER_POOL_WORKSPACE"), x.f({"workerPool", "workspace"}), "debate");
@@ -554,41 +520,6 @@ DiscutereConfig load_config(const LoadOptions& options) {
     wp.registerSettleMs = L::pick_num(e("DISCUTERE_WORKER_POOL_REGISTER_SETTLE_MS"), x.f({"workerPool", "registerSettleMs"}), 4'000);
     wp.workers = workers_from(x.f({"workerPool", "workers"}));
     wp.excludeProviders = L::parse_csv_list(e("DISCUTERE_WORKER_POOL_EXCLUDE_PROVIDERS"), x.f({"workerPool", "excludeProviders"}));
-
-    auto& dc = c.discord;
-    dc.botToken = L::pick_opt(e("DISCUTERE_DISCORD_BOT_TOKEN"), x.f({"discord", "botToken"}));
-    dc.applicationId = L::pick_opt(e("DISCUTERE_DISCORD_APPLICATION_ID"), x.f({"discord", "applicationId"}));
-    // guildIds: env (カンマ区切り) → file.guildIds → 後方互換で単数 guildId を1要素に。
-    dc.guildIds = L::merge_guild_ids(L::parse_string_list(e("DISCUTERE_DISCORD_GUILD_IDS"), x.f({"discord", "guildIds"})),
-                                     L::pick_opt(e("DISCUTERE_DISCORD_GUILD_ID"), x.f({"discord", "guildId"})));
-    dc.adminIds = L::parse_string_list(e("DISCUTERE_DISCORD_ADMIN_IDS"), x.f({"discord", "adminIds"}));
-    dc.requesterIds = L::parse_string_list(e("DISCUTERE_DISCORD_REQUESTER_IDS"), x.f({"discord", "requesterIds"}));
-    dc.discussionChannelIds =
-        L::parse_string_list(e("DISCUTERE_DISCORD_DISCUSSION_CHANNELS"), x.f({"discord", "discussionChannelIds"}));
-    dc.crawlChannelIds = L::parse_string_list(e("DISCUTERE_DISCORD_CRAWL_CHANNELS"), x.f({"discord", "crawlChannelIds"}));
-    dc.forum.enabled = L::pick_bool(e("DISCUTERE_DISCORD_FORUM_ENABLED"), x.f({"discord", "forum", "enabled"}), true);
-    dc.forum.summaryChannelName =
-        L::pick(e("DISCUTERE_DISCORD_FORUM_SUMMARY_CHANNEL"), x.f({"discord", "forum", "summaryChannelName"}), "まとめ投稿");
-    dc.forum.dataLearningChannelName =
-        L::pick(e("DISCUTERE_DISCORD_FORUM_DATA_CHANNEL"), x.f({"discord", "forum", "dataLearningChannelName"}), "データ学習依頼");
-    dc.forum.managedCategoryName =
-        L::pick(e("DISCUTERE_DISCORD_FORUM_CATEGORY"), x.f({"discord", "forum", "managedCategoryName"}), "システム");
-    dc.forum.improvementTagNames =
-        L::parse_string_list(e("DISCUTERE_DISCORD_FORUM_IMPROVEMENT_TAGS"), x.f({"discord", "forum", "improvementTagNames"}));
-    if (dc.forum.improvementTagNames.empty()) dc.forum.improvementTagNames = {"改善提案", "改善", "提案", "improvement"};
-    dc.forum.funTagNames = L::parse_string_list(e("DISCUTERE_DISCORD_FORUM_FUN_TAGS"), x.f({"discord", "forum", "funTagNames"}));
-    if (dc.forum.funTagNames.empty()) dc.forum.funTagNames = {"面白さ", "面白い", "おもしろさ", "fun"};
-    dc.forum.discussionForumName =
-        L::pick(e("DISCUTERE_DISCORD_FORUM_NAME"), x.f({"discord", "forum", "discussionForumName"}), "議論");
-    if (const Json* by_guild = x.f({"discord", "forum", "discussionForumNameByGuild"}); by_guild && by_guild->is_object()) {
-        for (const auto& [guild_id, name] : by_guild->items()) {
-            if (name.is_string()) dc.forum.discussionForumNameByGuild[guild_id] = name.get<std::string>();
-        }
-    }
-    dc.gameFeedback.enabled =
-        L::pick_bool(e("DISCUTERE_DISCORD_GAME_FEEDBACK_ENABLED"), x.f({"discord", "gameFeedback", "enabled"}), true);
-    dc.gameFeedback.categoryName =
-        L::pick(e("DISCUTERE_DISCORD_GAME_FEEDBACK_CATEGORY"), x.f({"discord", "gameFeedback", "categoryName"}), "ゲーム感想");
 
     c.slack.enabled = L::pick_bool(e("DISCUTERE_SLACK_ENABLED"), x.f({"slack", "enabled"}), false);
     c.slack.appToken = L::pick_opt(e("DISCUTERE_SLACK_APP_TOKEN"), x.f({"slack", "appToken"})).value_or("");
@@ -804,18 +735,6 @@ Json to_json(const DiscutereConfig& c) {
 
     o["classifier"] = Json{{"backend", c.classifier.backend}, {"model", c.classifier.model}, {"timeoutMs", c.classifier.timeoutMs}};
 
-    Json opinions = Json::array();
-    for (const auto& m : c.discussion.opinionModels) opinions.push_back(Json{{"model", m.model}, {"weight", m.weight}});
-    o["discussion"] = Json{{"expectedUtterances", c.discussion.expectedUtterances},
-                           {"keymanCount", c.discussion.keymanCount},
-                           {"facilitatorModel", c.discussion.facilitatorModel},
-                           {"keymanModel", c.discussion.keymanModel},
-                           {"opinionModels", std::move(opinions)},
-                           {"minTotal", c.discussion.minTotal},
-                           {"turnDelayMs", c.discussion.turnDelayMs},
-                           {"continueTimeoutMs", c.discussion.continueTimeoutMs},
-                           {"maxRounds", c.discussion.maxRounds}};
-
     Json wp = Json::object();
     wp["enabled"] = c.workerPool.enabled;
     wp["workspace"] = c.workerPool.workspace;
@@ -831,27 +750,6 @@ Json to_json(const DiscutereConfig& c) {
     wp["workers"] = std::move(workers);
     wp["excludeProviders"] = strings(c.workerPool.excludeProviders);
     o["workerPool"] = std::move(wp);
-
-    Json dc = Json::object();
-    put_opt(dc, "botToken", c.discord.botToken);
-    put_opt(dc, "applicationId", c.discord.applicationId);
-    dc["guildIds"] = strings(c.discord.guildIds);
-    dc["adminIds"] = strings(c.discord.adminIds);
-    dc["requesterIds"] = strings(c.discord.requesterIds);
-    dc["discussionChannelIds"] = strings(c.discord.discussionChannelIds);
-    dc["crawlChannelIds"] = strings(c.discord.crawlChannelIds);
-    dc["forum"] = Json{{"enabled", c.discord.forum.enabled},
-                       {"summaryChannelName", c.discord.forum.summaryChannelName},
-                       {"dataLearningChannelName", c.discord.forum.dataLearningChannelName},
-                       {"managedCategoryName", c.discord.forum.managedCategoryName},
-                       {"improvementTagNames", strings(c.discord.forum.improvementTagNames)},
-                       {"funTagNames", strings(c.discord.forum.funTagNames)},
-                       {"discussionForumName", c.discord.forum.discussionForumName}};
-    if (!c.discord.forum.discussionForumNameByGuild.empty()) {
-        dc["forum"]["discussionForumNameByGuild"] = Json(c.discord.forum.discussionForumNameByGuild);
-    }
-    dc["gameFeedback"] = Json{{"enabled", c.discord.gameFeedback.enabled}, {"categoryName", c.discord.gameFeedback.categoryName}};
-    o["discord"] = std::move(dc);
 
     o["slack"] = Json{{"enabled", c.slack.enabled},
                       {"appToken", c.slack.appToken},

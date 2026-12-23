@@ -8,9 +8,8 @@
 (converge)** per-discussion オーケストレータ。gap が closed になるまで存在し、
 収束したら当該 session の管理を終える (= ファシリテーター消滅)。
 
-投稿はすべて `contextProvider.postUtterance` を通すので、Discord relay
-(およびフォーラムのスレッド) にそのまま乗る。headless 議論 (`scene=gap:*`、自動シード)
-も同じ機構で駆動する (Discord に出ないだけ)。
+投稿はすべて `contextProvider.postUtterance` を通す。headless 議論 (`scene=gap:*`、自動シード)
+も同じ機構で駆動する。
 
 ## 駆動ループ
 
@@ -85,11 +84,10 @@ tick (既定 30s 間隔)
 | `maxPersonas` | `DISCUTERE_FACILITATOR_MAX_PERSONAS` | `20` | persona 過多時の強制収束しきい値 |
 | `aufhebungTarget` | `DISCUTERE_FACILITATOR_AUFHEBUNG_TARGET` | `3` | 止揚がこの数たまったら収束 |
 
-## フォーラム集約との連携
+## 収束の通知
 
-`onConverged` フック (`FacilitatorConvergedEvent { gapId, sessionId, scene, title, summary }`)
-を gateway の `finalizeForumPost` が受け、Discord フォーラムスレッドを **lock + archive** し、
-まとめを「まとめ投稿」チャンネルへ転記する (`CLAUDE.md` フォーラム集約 / `docs/forum-aggregation.md`)。
+`onConverged` フック (`FacilitatorConvergedEvent { gapId, sessionId, scene, title, summary }`) を呼び出し側に渡す。
+常駐サーバは設定していない。
 
 ## 関連
 

@@ -11,7 +11,7 @@ Discussion and administration features depend on the selected integration and pe
 | Task | What you can do |
 | --- | --- |
 | Review a design | Check mechanics for inconsistencies and examine how a level teaches a skill. |
-| Discuss on Discord | Use a slash command to start a discussion on a topic in a channel. |
+| Discuss in the browser | Open `/flow`, enter a topic and follow the discussion as it runs. |
 | Manage discussions | Check the queue for active discussions, open gaps and hypotheses awaiting validation. |
 | Evaluate hypotheses | Propose an explanation, check it against logic or player reactions, then integrate or reject it. |
 | Revisit decisions | Browse conclusions and inspect the discussion behind a specific design gap. |
@@ -24,8 +24,6 @@ Discussion and administration features depend on the selected integration and pe
 
 - **Install a release.** Check [GitHub Releases](https://github.com/LUDIARS/Discutere/releases) for a binary for your platform. If no executable is available, build from source.
 - **Build from source.** Follow the [CMake instructions](docs/setup.md#build-with-cmake) to build and run the C++20 server locally.
-
-Local development works without Discord. See [Discord integration](docs/discord.md) for production startup requirements.
 
 [Architecture](docs/design.md) · [Verification and recovery](docs/spec-fragments.md) · [Restore a backup](docs/spec-fragments.md#restore-a-backup)
 

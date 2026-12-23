@@ -6,7 +6,7 @@
  */
 
 import type { createCore } from "../core/index.js";
-import { getOpinionScore } from "../discord-hook/reactions.js";
+import { getOpinionScore } from "../opinion-scores/store.js";
 import type { AttributionStore } from "../crawler/sources/attribution-store.js";
 import { maskedPersonaLabel } from "../crawler/sources/persona.js";
 

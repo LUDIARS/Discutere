@@ -6,7 +6,7 @@
   "membership": [
     { "pathPattern": "(^|/)native/tests/(?:.*/)?[^/]+$" },
     {
-      "pathPattern": "(^|/)tests/(?!discord-hook/(?:managed-forum-scope|forum-event-gate)\\.test\\.ts$)(?:.*/)?[^/]+$"
+      "pathPattern": "(^|/)tests/(?:.*/)?[^/]+$"
     },
     {
       "pathPattern": "(^|/)scripts/(?:.*/)?[^/]+$"

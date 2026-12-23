@@ -1,5 +1,5 @@
-// w2-J: design-diagnostic (documents / response / invoke)・level-check・mechanics-check を Node の golden と照合する。
-// tests/level-check/{request,play-envelope,tool}.test.ts、tests/mechanics-check/{request,tool}.test.ts の観点。
+// w2-J: design-diagnostic (documents / response / invoke) ・level-check を Node の golden と照合する。
+// tests/level-check/{request,play-envelope,tool}.test.ts の観点。
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -15,9 +15,6 @@
 #include "level_check/prompt.hpp"
 #include "level_check/request.hpp"
 #include "level_check/response.hpp"
-#include "mechanics_check/prompt.hpp"
-#include "mechanics_check/request.hpp"
-#include "mechanics_check/response.hpp"
 #include "persona_engine/llm/mock.hpp"
 
 using namespace di;
@@ -67,16 +64,6 @@ Json level_request_json(const level_check::LevelCheckRequest& r) {
     return j;
 }
 
-Json mech_request_json(const mechanics_check::MechanicsCheckRequest& r) {
-    Json j = Json::object();
-    j["specText"] = r.specText;
-    if (r.baselineText) j["baselineText"] = *r.baselineText;
-    Json refs = Json::array();
-    for (const auto& x : r.references.value_or(std::vector<mechanics_check::MechanicsReference>{})) refs.push_back(design_diagnostic::to_json(x));
-    j["references"] = refs;
-    return j;
-}
-
 } // namespace
 
 TEST_CASE("level-check: 要求の検証・プロンプト・到達幅・所見 (golden)") {
@@ -111,35 +98,19 @@ TEST_CASE("level-check: LLM 応答の検証 (golden)") {
     }
 }
 
-TEST_CASE("mechanics-check: 要求・プロンプト・応答 (golden)") {
-    for (const auto& c : test::load_fixture("w2j/mechanics_requests.json")) {
-        const std::string name = c["name"].get<std::string>();
-        expect_same(run([&] { return mech_request_json(mechanics_check::validate_mechanics_check_request(c["input"])); }), c["validated"], name);
-        if (!c["validated"]["ok"].get<bool>()) continue;
-        const auto p = mechanics_check::build_mechanics_check_prompt(mechanics_check::validate_mechanics_check_request(c["input"]));
-        CHECK_EQ(p.system, c["prompt"]["value"]["system"].get<std::string>());
-        CHECK_EQ(p.prompt, c["prompt"]["value"]["prompt"].get<std::string>());
-    }
-    for (const auto& c : test::load_fixture("w2j/mechanics_responses.json")) {
-        const auto req = mechanics_check::validate_mechanics_check_request(c["request"]);
-        expect_same(run([&] { return design_diagnostic::to_json(mechanics_check::parse_mechanics_check_response(c["text"].get<std::string>(), req)); }),
-                    c["result"], c["name"].get<std::string>());
-    }
-}
-
 TEST_CASE("response: 応答の大きさの上限ちょうど/+1・巨大・深い入れ子") {
-    const auto req = mechanics_check::validate_mechanics_check_request(Json{{"specText", "spec"}});
+    const auto req = level_check::validate_level_check_request(Json{{"levelText", "spec"}});
     const std::size_t limit = design_diagnostic::DIAGNOSTIC_LIMITS.responseBytes;
     // ちょうど上限の大きさの空白つき JSON は JSON として読む (中身の検証で落ちる)
     std::string exact = "{\"logic_differences\":[],\"design_gap\":[]}";
     exact += std::string(limit - exact.size(), ' ');
-    auto r = run([&] { return design_diagnostic::to_json(mechanics_check::parse_mechanics_check_response(exact, req)); });
+    auto r = run([&] { return design_diagnostic::to_json(level_check::parse_level_check_response(exact, req)); });
     CHECK(str::contains(r["error"].get<std::string>(), "empty diagnostic"));
-    r = run([&] { return design_diagnostic::to_json(mechanics_check::parse_mechanics_check_response(exact + " ", req)); });
+    r = run([&] { return design_diagnostic::to_json(level_check::parse_level_check_response(exact + " ", req)); });
     CHECK(str::contains(r["error"].get<std::string>(), "byte limit"));
-    r = run([&] { return design_diagnostic::to_json(mechanics_check::parse_mechanics_check_response(std::string(50u << 20, '['), req)); });
+    r = run([&] { return design_diagnostic::to_json(level_check::parse_level_check_response(std::string(50u << 20, '['), req)); });
     CHECK_EQ(r["code"].get<std::string>(), std::string("invalid_response"));
-    r = run([&] { return design_diagnostic::to_json(mechanics_check::parse_mechanics_check_response(str::repeat("[", 5000) + str::repeat("]", 5000), req)); });
+    r = run([&] { return design_diagnostic::to_json(level_check::parse_level_check_response(str::repeat("[", 5000) + str::repeat("]", 5000), req)); });
     CHECK(str::contains(r["error"].get<std::string>(), "expected JSON only"));
 }
 

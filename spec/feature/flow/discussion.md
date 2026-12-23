@@ -43,7 +43,7 @@
 
 ### 1. テーマ受信
 
-- 人間 (Discord / Web チャット) または AI (autoSeed 等) からテーマを 1 つ受信する。
+- 人間 (Web チャット) または AI (autoSeed 等) からテーマを 1 つ受信する。
 - テーマには**タグ**が付く (`機密` `内部` `運用` `開発` ほか。なし可)。
   → タグの効果は [OVERVIEW §3](./OVERVIEW.md#3-タグ-機密--内部--運用--開発)。
 
@@ -197,7 +197,6 @@
 - **弁証法エンジン (議論の中身の正本)**: [dialectic.md](./dialectic.md)
 - 2026-07-02 改訂の実装設計: [`spec/plan/20260702_respec_from_fable/`](../../plan/20260702_respec_from_fable/README.md)
 - 改善フロー (感情評価の機械計算化): [improvement.md](./improvement.md)
-- 既存: [../feature/discussion-party.md](../feature/discussion-party.md) /
-  [../persona-engine/DESIGN.md](../persona-engine/DESIGN.md) /
+- 既存: [../persona-engine/DESIGN.md](../persona-engine/DESIGN.md) /
   [../facilitator/DESIGN.md](../facilitator/DESIGN.md) /
   [../crawler/SENTIMENT.md](../crawler/SENTIMENT.md)

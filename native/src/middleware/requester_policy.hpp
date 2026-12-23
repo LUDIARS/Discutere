@@ -2,7 +2,7 @@
 // @spec spec/feature/requester-owner-only.md — 議論の依頼主を本人に限る判定。
 //
 // Discutere の LLM は運用者本人のサブスクリプションで動くので、議論を起こす・進める操作 (依頼) は
-// 許可した利用者 ID だけに限る。受信境界 (Discord の ForumEventGate・Slack の router) から呼ぶ純関数。
+// 許可した利用者 ID だけに限る。受信境界 (Slack の router) から呼ぶ純関数。
 // 許可リストが空なら誰も通さない (fail closed)。
 #include <optional>
 #include <string>

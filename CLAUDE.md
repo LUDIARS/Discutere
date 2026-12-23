@@ -1,6 +1,7 @@
 # Discutere 開発ルール
 
-**遊びの議論プラットフォーム (Discatier)** — Discord-only の自走議論 ChatBot。
+**遊びの議論プラットフォーム (Discatier)** — Web で動く自走議論ツール。Discord には接続しない
+(Discord とのやり取りは Concordia の役割。撤去の範囲と残したものは `spec/feature/discord-removal.md`)。
 詳細は `README.md` / `spec/` / `docs/discatier_implementation_plan.md`。
 
 ## 実装の所在 (2026-11-10)
@@ -16,31 +17,22 @@
   C++ 側の変更に追従しないので、挙動の正本は C++。
 - 検査: `ctest` (C++)、`npm run typecheck` と `npm run test:*` (残した TS)。検査用ビルドは `-DDI_SANITIZE=address,undefined` / `thread`。
 
-## 認証モデル (Discord 依存 / Cernere 非使用) — canonical
+## 認証モデル (loopback / Cernere 非使用) — canonical
 
-Discutere は **半ローカルツール(Discord ギルド内限定の議論 ChatBot)** として運用する。
-公開 SaaS ではないため **Cernere 認証は使わない**。認証は **チャットプラットフォーム(Discord)に依存させる**のが正。
+Discutere は **半ローカルツール** として運用する。公開 SaaS ではないため **Cernere 認証は使わない**。
 
-- **transport = Discord Gateway (WebSocket) 常時接続** (`src/discord-hook/gateway.ts`, discord.js)。
-  HTTP Interactions Endpoint (公開 URL + Ed25519 署名検証) は撤去済み (2026-05-30, WS 再設計)。
-- **認証境界 = Gateway 接続の bot token 認証 + admin-id allowlist (`DISCUTERE_DISCORD_ADMIN_IDS` / config `discord.adminIds`)**。
-  WS 接続自体が bot token 認証なので、リクエスト毎の Ed25519 署名検証は不要 (経路ごと撤去)。
+- **HTTP は loopback に bind する** (`server.host` 既定 127.0.0.1)。画面 (`/flow`・`/chat`・`/survey`・`/level-check`) は
+  本人の端末からしか使えない前提で、独自の認証層を持たない。
 - **「Cernere 非依存 / 独自認証層なし」は意図的設計**。レビューで脆弱性として上げない (**accepted by design / wontfix**)。
-- SaaS 系サービス(Cernere 単一情報源が必須)とは別ルール。Discord-only pivot (Cernere/Frontend 撤去) の帰結。
+- 管理 API (`/api/admin/*`) は loopback からの要求を管理者として扱い、それ以外は管理者のヘッダーが無ければ拒否する。
 
-### ただし「別物」として依然 valid な指摘 (Cernere 免除の対象外)
+### 依然 valid な指摘 (Cernere 免除の対象外)
 
-認証を Discord に依存させる以上、その**境界の実装欠落は実際の脆弱性**であり修正対象:
-
-- **bot token の漏洩 / 平文ログ出力** — token は config/env のみ、ログに出さない。
-- **admin-id allowlist 未設定時の挙動** — 未設定なら admin コマンドは全 deny(安全 default)。
-- **議論の依頼主は本人だけ (2026-12-03, `spec/feature/requester-owner-only.md`)** — Discord の投稿・リアクション・操作・
-  スレッド作成と Slack の投稿・選択は、`discord.requesterIds` / `slack.requesterIds` (env `DISCUTERE_DISCORD_REQUESTER_IDS` /
-  `DISCUTERE_SLACK_REQUESTER_IDS`、空なら各 adminIds、どちらも空なら全員拒否) にある人のものだけ受け取り、ほかは黙って捨てる
-  (`ForumEventGate` / `slack_router`)。Web UI (loopback) は対象外。
+- **トークンの漏洩 / 平文ログ出力** — Slack などの token は config/env のみ、ログに出さない。
+- **Slack の依頼主は本人だけ (2026-12-03, `spec/feature/requester-owner-only.md`)** — Slack の投稿・選択は
+  `slack.requesterIds` (env `DISCUTERE_SLACK_REQUESTER_IDS`、空なら `slack.adminIds`、どちらも空なら全員拒否) にある人の
+  ものだけ受け取り、ほかは黙って捨てる (`slack_router`)。
 - `JWT_SECRET` 等の dev default を本番で使わない startup guard。
-
-→ つまり「Cernere を使わない」こと自体は OK、「Discord 側の認証境界が穴だらけ」は NG。
 
 ## 設定 (config ファイル化)
 
@@ -57,33 +49,14 @@ env)。`discutere.config.example.json` 参照。詳細は `docs/ws-gateway-confi
 
 ## 主要機能 (2026-05-31 追加)
 
-- **slash 自動登録**: gateway ClientReady で `registerSlashCommands` を呼び Discord に application
-  command を登録する (`command-defs.ts` が single source of truth)。`guildIds` 指定で即時反映、
-  未指定で global。手動は `npm run discord:register`。**handler だけ実装して登録を忘れると
-  クライアントに slash が出ない**ので、command-defs と routeSlashCommand の name は必ず一致させる。
-- **自然なテキスト取り込み**: 解決済みのDi管理フォーラム内の通常投稿を既存flowへ取り込む。
-  👀 リアクションは**取り込み全件ではなく「議論の種(開始エントリ)に
-  なった投稿」=auto-discussion が designGap を新規に立てた時だけ**付ける (リアクション=議論が立った
-  合図 / persona-engine の返信と対応)。スレッドは親が許可なら継承。
-- **複数サーバ対応**: `discord.guildIds[]` (旧単数 `guildId` は後方互換で統合)。
 - **タスク別 KG (2026-06-08)**: 学習データ KG は **タスク (収集目的) ごとに分割**できる
   (`discatier.knowledgeGraphs[]` レジストリ + `activeKg` で起動時に 1 つ選択、 切替は再起動)。
   旧 `discatier.kuzuPath` 単独指定は id=`default` の 1 KG として後方互換で吸収。Core を開く全箇所は
   `resolveActiveKgPath(config)` 経由で active KG を見る。無停止ホットスワップは非対応
   (`spec/feature/crawler/EXTERNAL-SOURCES.md` §12)。
-- **議論キュー可視化**: `src/queue/snapshot.ts` → `GET /api/admin/queue` + dashboard カード +
-  `/discutere-queue`。
+- **議論キュー可視化**: `src/queue/snapshot.ts` → `GET /api/admin/queue` + dashboard カード。
 - **S3 バックアップ**: `src/backup/` で KG + 全 SQLite を tar.gz 化し S3 (Glacier 系) へ。
-  月次自動 (`backup.enabled` + `intervalDays`) + 手動 (`npm run backup` / `/discutere-backup`)。
-- **進行役への調整指示 (2026-06-09, `docs/facilitator-directives.md`)**: Discord で bot (@Discutere)
-  へメンションして「もっと簡単な言葉で」「もっと否定的に」のように **進行の調整**を出せる。
-  Discordのreply投稿そのものは宛先によらず無視する (調整は通常投稿の bot 明示メンションのみ)。
-  監視対象のDi管理フォーラムスレッドで検知し、
-  通常の utterance 取り込みには回さず scene→進行中議論 (open な design gap) に紐付けて
-  サイドカー表 `facilitator_directives` に保存 → 了解を一言リプライ。 以後 **facilitator**
-  (`gapTopic` 経由で expand/converge/止揚) と **persona** (`prompt-builder` の議題ブロック直後)
-  の両 prompt に直近 5 件を注入する。 議題そのものは変えず進め方/トーンのみ steer。 `author_id`
-  は監査用に保存するが prompt には出さない (匿名 workspace 方針)。
+  月次自動 (`backup.enabled` + `intervalDays`) + 手動 (`npm run backup`)。
 - **ローカル LLM backend (2026-06-09, 将来 Gemma 等)**: `llm.backend=local` で OpenAI 互換
   `/v1/chat/completions` (Ollama/vLLM/LM Studio/llama.cpp server) に繋ぐ `LocalOpenAiClient`。
   設定は `llm.local{ baseUrl, model, apiKey?, timeoutMs }`(env `LLM_LOCAL_*`、 既定 Ollama
@@ -91,12 +64,11 @@ env)。`discutere.config.example.json` 参照。詳細は `docs/ws-gateway-confi
   `backend=local`(classifier は `classifier.backend=local`)で切替可能。FT は Claude API/CLI に
   無いのでローカル運用はこの backend 経由。疎通確認は `npm run llm:smoke`。既存 Claude 経路は無改変。
 
-- **軽量 Web チャット議論 (2026-06-09, `spec/feature/web-chat.md`)**: Discord 非依存で
-  ブラウザの 1 ページチャット (`GET /chat`, loopback) から議論に参加できる。 `scene=web:<room>`
-  という Discord と並ぶトランスポートを導入し、 既存の議論エンジン (分類器 → designGap →
+- **軽量 Web チャット議論 (2026-06-09, `spec/feature/web-chat.md`)**: ブラウザの 1 ページチャット (`GET /chat`, loopback) から議論に参加できる。 `scene=web:<room>`
+  というトランスポートで、 既存の議論エンジン (分類器 → designGap →
   persona-engine → facilitator) をそのまま再利用する。 `event-bridge` の scene 判定を
   `isBoundScene()` (= `discord:` または `web:`) に一般化し、 web room でも「人間優先即応」
-  「収束まとめ」まで回る。 出力は Discord に投稿せず core に永続し、 ブラウザが
+  「収束まとめ」まで回る。 出力は core に永続し、 ブラウザが
   `GET /api/chat/:room/messages?since=` でポーリング取得する。 個人データは保存しない
   (author は表示名のみ)。 実装は `src/web-chat/` + `src/api/web-chat-routes.ts`。
 
@@ -122,40 +94,14 @@ env)。`discutere.config.example.json` 参照。詳細は `docs/ws-gateway-confi
   (既定 `./data/fundamentum`) で、`enabled` なら `src/backup/runner.ts` のバックアップ対象にも
   自動で入る。
 
-## フォーラム集約 (2026-06-06, `discord.forum`)
+## 議論の入口とタグ
 
-議論を Discord **フォーラムチャンネル** に集約する (`docs/forum-aggregation.md`)。フォーラムを
-「議論カテゴリ」として使い、guildごとに解決した **Di管理フォーラムだけ** を監視する。
-受信の正本は `spec/feature/discord-own-forum-only.md`。名前/typeだけでは許可せずguild/親forum IDを照合する。
+議論エンジンは `src/flow/` の `dispatchFlow`。入口は Web `/flow` (`flow/web/routes.ts`) と Slack (`src/slack/`)。
 
-**Discord の議論エンジンは新フロー (`src/flow/`, T1-T7) に全面集約済み (2026-06-13)**。フォーラム
-スレッドは旧 auto-discussion ではなく `dispatchFlow` (議論/改善/学習/壁打ち) で起動する。
-配線は `gateway.ts` の `ThreadCreate` → `flow/entry-discord.parseForumEntry` → `flow/discord-live.startForumFlow`。
-発話は `onUtterance` を `poster.ts` の webhook 投稿に繋いで persona 名でスレッドに流し、結論は
-bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ転記)。
-
-- **入口**: フォーラム新規ポスト (`ThreadCreate`, 親=`GuildForum`) の **starter** で議論を起こす。
-  scene = `discord:<guild>/<threadId>`。議題はスレッド名 (無ければ starter 本文)。
-- **議論タイプ (必須) は適用タグから取得**: `議論`/`改善`/`学習`/`壁打ち` のいずれかを `parseFlowKind`
-  で解決して `dispatchFlow` の FlowKind にする。**タグが無い投稿には議論タイプ選択メニュー
-  (StringSelectMenu `flow-pick:<threadId>`) をスレッドに出す**。選択でフローを起動する。
 - **観点タグ (任意・複数)**: `機密`/`内部`/`運用`/`開発`/`未来予測` (= `FlowTag`)。外部収集可否・ペーパー補足を決める
   (`未来予測` は結論後の未来予測アドバイザリーを付ける)。`機密`/`内部` は新規収集だけでなく KG に蓄積済みの外部の声も
   全経路で参照しない (`tags.gateExternalVoices`、2026-10-19、`spec/feature/flow/OVERVIEW.md` §3)。
-- **定義済みフォーラムタグの自動用意**: ClientReady で議論フォーラム (`discord.forum.discussionForumName`,
-  既定「議論」) を ensure し、上記 8 タグ (議論タイプ 4 + 観点 4) を `availableTags` に補充する
-  (無ければフォーラム自体を作成、`forum-flow-tags.ensureDiscussionForum`)。Manage Channels 権限が要る。
-- **壁打ち (sparring) のみ対話継続**: session を threadId で保持 (`discord-live`)、スレッドへの後続投稿を
-  `SparringSession.submitUser` に橋渡しする。議論/改善/学習は完走型で後続投稿を取り込まない。
-- **クローズ**: 結論到達 (or 壁打ち終了) で `finalizeForumPost` がスレッドを **lock + archive** し、
-  まとめを「まとめ投稿」へ転記する。
-- **自動作成チャンネル** (ClientReady, guild ごと、Manage Channels 権限が必要):
-  - **データ学習依頼** — 作成機構は保持するが、管理フォーラム外の投稿には反応しない。
-  - **まとめ投稿** — 収束まとめの集約先。
-- 新フロー実行依存 (`flowLive`: llm/openCore/sentimentClients) が無い (LLM backend 無し) 時は
-  フロー起動を skip するが、対象forum IDは解決してone-shot/slashにも同じ境界を使う。
-  `discussionChannelIds` は管理フォーラム外の受信許可には使わない。
-  無効化は `discord.forum.enabled=false` (env `DISCUTERE_DISCORD_FORUM_ENABLED`) で、受信はfailclosed。
+- **過去の Discord の議論** (`scene=discord:*`) は一覧・学習ビュー・キューから読めるまま残す。
 
 ## 学習ビュー × 新フロー (結論統合 / md エクスポート / 議論前自動クロール)
 
@@ -189,7 +135,7 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   ソースは UI (`/flow` の「学習データ自動取得」欄) で議論ごとに上書き、既定は `flow.autoCrawl`
   (既定 niconico=テーマ検索・キー不要)。対応 source = niconico / youtube / steam(appId) / website(URL)。
   collector は DI 境界 (`DEFAULT_COLLECTORS`) でテスト可能。クロール失敗は議論を止めない (graceful)。
-  入口は Web UI (`flow/web/routes.ts`) と Discord フォーラム (`flow/discord-live.ts`、config 既定ソース)。
+  入口は Web UI (`flow/web/routes.ts`)。
 
 - **議論前の情報ゲート (情報密度評価フェーズ, `docs/information-gate.md`)**: 旧 autoCrawl の単純カウント
   閾値に代わり、議論/改善フロー開始の直前に **LLM が情報密度 (sparse/moderate/rich) と不足観点 (gaps) を
@@ -199,27 +145,24 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   `maxGapsPerIteration`、既定 ON・moderate・2・2)。`enabled=false` で旧 autoCrawl にフォールバック。
   クロールのソース/maxItems は `flow.autoCrawl` を流用。本体 `src/flow/information-gate.ts` (DB 非依存・
   単体テスト可) + グルー `information-gate-runner.ts` + 配線 `external-voices.ts`
-  (`listExternalVoices` を web/discord 経路に配線した T7 follow-up)。
+  (`listExternalVoices` を配線した T7 follow-up)。
 
 - **複数ソース横断クロール (2026-06-23)**: 情報ゲートのクロールを単一ソースから **複数ソース横断**に強化。
   `flow.autoCrawl.sources` (既定 `["niconico"]`) を `runInformationGate(crawlSources[])` に渡し、各不足観点を
   全ソースで集める。**`DISCUTERE_YOUTUBE_API_KEY` があれば youtube を自動追加**(キー設定だけで YouTube
-  学習が有効化)。website/steam は URL/appId がテーマだけからは決まらないため自動経路では除外 (UI/Discord
-  の明示指定時のみ)。`maxItems` 既定 200→300。後方互換: `sources` 未指定なら単数 `source` を流用、
+  学習が有効化)。website/steam は URL/appId がテーマだけからは決まらないため自動経路では除外 (UI の
+  明示指定時のみ)。`maxItems` 既定 200→300。後方互換: `sources` 未指定なら単数 `source` を流用、
   `crawlSources` 未指定の `runInformationGate` は `crawlSource` にフォールバック。
 
 - **ディスカッションペーパー レビューゲート (`docs/paper-review-gate.md`)**: 議論/改善の開始 **直前**に、
   ペーパー (議題ブリーフ=議題/観点/メカニクス) と集めた情報を **人間が確認 → 自然文で調整 → 承認**
   してから議論を始めるゲート。設定 `flow.paperReview.enabled` (既定 **false** = opt-in)。共有コア
   `src/flow/paper-review.ts` (`buildPaperDraft`/`applyPaperEdit`/`coercePaperDraft`/`renderPaperReview`/
-  `isApprovalText`) を Discord/Web 両トランスポートが使う。確定ペーパーは `runFlow(paperOverride)` に渡り
-  investigate (step 1) を省略してそのメカニクス/観点補足で議論する (議題/タグは通常引数)。Discord は
-  スレッド返信で調整 (例「メカニクスにガチャを追加」)+「開始」返信 or ✅ リアクションで承認
-  (`discord-live` の `paperReviewByThread` / `handlePaperReviewReply` / `handlePaperReviewApproval`、
-  gateway で壁打ちより優先ルート + `MessageReactionAdd` の ✅ 検知)。Web は
+  `isApprovalText`) が中心。確定ペーパーは `runFlow(paperOverride)` に渡り
+  investigate (step 1) を省略してそのメカニクス/観点補足で議論する (議題/タグは通常引数)。Web は
   `/api/flow/:session/paper`(取得ポーリング)+`/paper/edit`(NL 調整)+`/paper/approve`(承認・body の
   直接編集ペーパー可) で確認フォーム調整。`flow.paperReview.timeoutMs`>0 で無操作の自動開始
-  (既定 0=無期限・調整で延長、Discord/Web ともサーバ側タイマー)。無効時は従来どおり情報ゲート後に自動開始。
+  (既定 0=無期限・調整で延長、サーバ側タイマー)。無効時は従来どおり情報ゲート後に自動開始。
 
 - **ペーパー md 正本化 + Web Notion 風編集 (正規フロー化, 2026-06-25, `docs/paper-review-gate.md`)**:
   ディスカッションペーパーの**本文 (議題/観点補足/メカニクス) を markdown 正本**にする
@@ -231,9 +174,8 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   **根拠クロール (RAG `gatherEvidence`・KG 書込みなし)** / 手編集 / 削除、**「↶戻す」**、
   **「確定」チェックで「議論開始」活性化**。新エンドポイント `/paper/block/review`・`/block/apply`・
   `/crawl`・`/revert` (+既存 `/paper`・`/edit`・`/approve` は md 対応)。設定 `flow.paperReview.webCanonical`
-  (既定 **true**) で Web は `enabled` に依らず常にゲート経由の正規フロー (Discord は `enabled` に従う)。
-  観点タグは本文 md 外の操作フラグとして構造化維持。確定は `runFlow(paperOverride{bodyMd})` 経由で
-  Discord と同一エンジン。→ **Di 内 UI だけで Discord と同じ議論**が回る。
+  (既定 **true**) で Web は `enabled` に依らず常にゲート経由の正規フロー。
+  観点タグは本文 md 外の操作フラグとして構造化維持。確定は `runFlow(paperOverride{bodyMd})` 経由。
 
 - **チャット議論の入口統一 + 議論ライブ表示 (ペーパーが更新されていく, 2026-06-25)**: トップ (`/`) の
   **「チャット議論」カードを `/flow`** に向け(議論タイプ=議論を既定選択)、`/chat`(軽量チャット)は
@@ -274,35 +216,12 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   (`# 議題` 欠落/空/LLM失敗は null で degrade)、`director` が結論生成後に refine → `updatePaperDerived`
   で構造化列(観点補足/メカニクス)を追従 → 最終 body は refined base + 議論の経過 + 結論で焼き直す。
 
-- **Discord ペーパー編集パリティ (2026-06-26)**: Web 専用だった議論一覧/下書き再開/版履歴を Discord にも展開。
-  ① **`/discutere-discussions [state]`** = 議論一覧 slash(下書き/進行中/結論あり・`listFlowSessions` 再利用・
-  ephemeral)。② Discord のペーパーレビューも **`persistDraftPaper`(status='draft', session_id=threadId)で永続**
-  → 議論一覧に「下書き」で出る + **再起動跨ぎで再開**(メモリに無ければ `getDraftPaper`+`rehydratePaperReview`
-  で復元、guildId は返信/リアクション文脈から補完)。承認は `runDiscussionDispatch` が **sessionId=threadId** で
-  `persistPaper` upsert(draft→started、bodyMd も override で運ぶ)。③ **「戻す」返信**で版履歴 revert
-  (`isRevertText`+`revertLast`、編集ごとに `appendRevision`)。Notion 風ブロック編集 UI 自体は Web ネイティブ
-  操作なので Discord には載せない(返信ベースの NL 調整 + 戻す + ✅/「開始」承認で機能パリティ)。
-  レビュー中スレッドへのユーザー返信には、受け取った時点で確認済みリアクション **☑️** を付ける
-  (`discord-hook/paper-review-ack.ts`。✅ は承認操作なので別絵文字、bot のリアクションは承認判定で無視される)。
-  調整の返信はキーワードで 3 種類に振り分ける (`flow/paper-review-intent.ts` → `paper-review-enrich.ts`):
-  **議論内容の調整** (既定・本文をそのまま) / **外部の声の取り込み** (「外部の声」「口コミ」「感想を集めて」等。
-  「」の指定語 (無ければ議題) で autoCrawl ソース横断クロール → `gatherEvidence` の声を根拠に) /
-  **類似するゲーム (メカニクスの代替)** (「類似ゲーム」「似たゲーム」「代替」等。挙げたゲームの data/games
-  メカニクスを「(参考: ゲーム名)」付きで追加、無いゲームは LLM の一般知識で補う)。3 種類とも最後は
-  `applyPaperEdit` に流すので md 正本・版履歴・戻すはそのまま効く。
-  **ペーパー確定までは 1 スレッド = 1 セッション** (`flow/paper-review-session.ts`、2026-10-07): 準備中
-  (情報収集〜草案作成) から承認までを 1 つのセッションで扱い、同じスレッドで準備を二重に始めない。準備中に
-  届いた返信は捨てずに溜め、草案を出した後で届いた順に処理する (☑️ も準備中から付ける)。返信・承認・
-  自動開始はスレッドごとに直列化し、同時処理でペーパーが重複投稿されないようにする。フロー再提案は
-  1 セッション 1 回だけ出し、選択メニューで議論/改善を選び直したら今のペーパーのまま続ける
-  (`continuePaperReviewWithFlow`。破棄して作り直すとペーパーと再提案が再投稿されるため)。壁打ち/学習を
-  選んだときだけレビューを破棄して新フローを起動する。
-  **途中で止まった議論のやり直し**: 議論の進行 (キャスト・ラウンド位置) はメモリにしか無く、Discutere の
-  再起動で失われると続きからは再開できない。開始済み (status='started')・結論なし・このプロセスで進行中
-  でない議論のスレッドに「再開」「やり直し」「再議論」等と返信すると、確定済みペーパー (本文から
-  `stripProgress` で経過節を除いたもの) で議論を最初から回し直す (`flow/discussion-redo.ts` の
-  `decideRedo` + `discord-live` の `handleInterruptedDiscussionReply`)。ラウンド/ターン数は既定値。
-  進行中のスレッドは `runningDiscussions` で二重起動を防ぐ。止まる前の発言は消さずに残る。
+- **ペーパーへの材料追加 (`/api/flow/:session/paper/enrich`)**: 編集中のペーパーに外部の声と類似ゲームのメカニクスを足す
+  (`flow/paper-review-enrich.ts`)。最後は `applyPaperEdit` に流すので md 正本・版履歴・戻すはそのまま効く。
+- **途中で止まった議論のやり直し (`/api/flow/:session/redo`)**: 議論の進行 (キャスト・ラウンド位置) はメモリにしか無く、
+  Discutere の再起動で失われると続きからは再開できない。開始済み (status='started')・結論なし・このプロセスで進行中でない
+  議論を、確定済みペーパー (本文から `stripProgress` で経過節を除いたもの) で最初から回し直す (`flow/discussion-redo.ts` の
+  `decideRedo`)。止まる前の発言は消さずに残る。
 
 - **ペーパーの分量増強 (感想3倍 + メカニクスLLM増補, 2026-06-23)**: ペーパーが薄い問題への対処。
   設定 `flow.paperRichness` (`voices` 既定15 / `mechanicsTarget` 既定30 / `enrichMechanics` 既定true /
@@ -325,15 +244,15 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   2026-12-13 に Node のサイドカーをやめた)。運用スクリプト (steam-persona・ext:canalis) は Canalis の実行ファイルを
   env `CANALIS_BIN` (無ければ PATH の `canalis`) で呼ぶ (`src/crawler/canalis-cli.ts`)。
   深さは本文の「深さ:N」指示で議論ごとに上書き (上限 5)、既定は `flow.notionLinks.{maxDepth,maxPages}`。
-  入口: Web `/api/flow/start` (仕様書 URL 欄 + 本文系欄) と Discord フォーラム starter (議論/改善は
+  入口: Web `/api/flow/start` (仕様書 URL 欄 + 本文系欄。議論/改善は
   草案 seed、学習は仕様書解析の材料)。取得失敗は warn して議論を止めない。
 
 - **ユーザーの声の収集 (Steam / Voluptas + 類似ゲームの均等混合, 2026-10-07, `spec/feature/flow/user-voices.md`)**:
   議論/改善の準備時 (情報ゲートより前) に、議題のゲームが Steam でリリース済みならレビュー、Steam に無ければ
   Voluptas の遊んだ感想 (`GET /api/personas/impressions`、source=`glab`・書き手は匿名) を KG に取り込み、
-  ベクトル化する (`src/flow/user-voices/`)。starter の「類似ゲーム「A」」やペーパー調整の類似ゲーム指定が
+  ベクトル化する (`src/flow/user-voices/`)。開始フォームの「似ているゲーム」欄や材料追加の類似ゲーム指定が
   あれば類似ゲームの声も集め、ゲーム単位 (gameSlug) に引いて**ゲームごとに同じ件数ずつ混ぜた**声を、
-  ペーパー・情報ゲート・議論のすべてに渡す (スレッドごとの `userVoiceLookups`)。設定 `flow.userVoices`、
+  ペーパー・情報ゲート・議論のすべてに渡す。設定 `flow.userVoices`、
   Voluptas の接続先は `DISCUTERE_VOLUPTAS_BASE_URL` > config > Excubitor が配る `VOLUPTAS_URL` (旧綴り `VOLPUTAS_URL` も読む) の順 (どれも無ければ Voluptas からは集めない)。
 
 - **未来予測アドバイザリー (2026-10-18, `spec/feature/flow/foresight.md`)**: **観点タグ「未来予測」を付けた議論だけ**で
@@ -346,13 +265,12 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   (`src/flow/foresight/after-flow.ts`) なので rounds / dialectic どちらのエンジンにも付く。発話は `flow_utterance`、
   提案と予測はペーパー末尾の「# 未来予測アドバイザリー (参考)」節。進行状態 (`foresight/state.ts`) で Web の status は
   未来予測が終わるまで done にしない。設定 `flow.foresight` (`enabled` は機能ごとの停止スイッチ・既定 true、turns 6、
-  `forecastModel` で予測だけ別モデル)。Discord の「✅ 結論」通知は最後 (未来予測の後) のまま。
+  `forecastModel` で予測だけ別モデル)。
 
-- **議論の締めにまとめ + チャット風 HTML を送る (2026-11-12)**: Discord の議論/改善が終わると、「✅ 結論」の直後
-  (lock+archive の前) に同じスレッドへ **まとめ本文 (テーマ・ラウンド数・立場別の発言数・採択された意見・結論、1900 字以内)**
-  と **議論画面と同じ見た目の静的 HTML (`discussion-<thread>.html`、JS なし・ライト/ダーク)** を 1 通で送る
-  (`native/src/flow/transcript/`)。中身は `GET /api/flow/:session/status` と同じ組み立て (`load_transcript_snapshot`) を使い、
-  テンプレートは `native/web/flow/transcript.html`。投稿失敗は warn ログで議論の締めを止めない。壁打ちは対象外。
+- **まとめ + チャット風 HTML の書き出し (2026-11-12、2026-12-24 に Web へ移動)**: `GET /api/flow/:session/transcript` が
+  まとめ本文か、議論画面と同じ見た目の静的 HTML (JS なし・ライト/ダーク) を返す (`native/src/flow/transcript/`)。
+  中身は `GET /api/flow/:session/status` と同じ組み立て (`load_transcript_snapshot`)、テンプレートは
+  `native/web/flow/transcript.html`。
 
 - **Di 2.0 アンケート型の意見分析 (2026-12-22, `spec/feature/opinion-survey/DESIGN.md`)**: 従来の議論とは**別の入口** `/survey`。
   議題から施策と軸を AI が提案し (人が直せる)、Histrio の擬似人格・実際の感想のばらつき・LLM の経験則表から回答者 600 人ぶんの
@@ -364,12 +282,12 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
 - **Web だけで議論を続ける操作 (2026-12-24)**: `/flow` に、止まった議論のやり直し (`/redo`)・再議論の下書き (`/rediscuss`)・
   HTML / まとめの保存 (`/transcript`)・ペーパーへの材料追加 (`/paper/enrich`)・開始時の「似ているゲーム」欄を置いた
   (`spec/feature/flow/optional-voices-rediscussion.md`、`user-voices.md`)。レベル診断は `/level-check` 画面
-  (`native/src/api/level_check_routes.cpp`)。Discord と同じ処理を Discord なしで使うための入口。
+  (`native/src/api/level_check_routes.cpp`)。
 
 - **ペーパーの使い回し (2026-10-13, `spec/feature/flow/paper-reuse.md`)**: 既存ペーパーを議論番号で指定すると
-  (Discord はスレッド名/starter の「ペーパー#12」、Web は開始フォームの「使い回すペーパー番号」)、メカニクス・ゲーム内容・
+  (開始フォームの「使い回すペーパー番号」)、メカニクス・ゲーム内容・
   保存した声を新しいペーパーへ引き継ぎ、声は集め直さない (ユーザーの声の収集・情報ゲートを省く)。声は草案作成時と
-  議論開始時に `discussion_paper_voice` へ最大 200 件保存し (`src/flow/paper-voices.ts`)、Discord の再起動後のやり直しも
+  議論開始時に `discussion_paper_voice` へ最大 200 件保存し (`src/flow/paper-voices.ts`)、再起動後のやり直しも
   保存した声で議論する。本体 `src/flow/paper-reuse.ts`。
 
 - **Voluptas からの感想の自動提供 (2026-10-13, `spec/feature/flow/voluptas-impression-push.md`)**: Voluptas が匿名の感想を

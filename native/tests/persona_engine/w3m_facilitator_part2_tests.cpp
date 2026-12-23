@@ -22,10 +22,9 @@ TEST_CASE("intervene: maxPersonas 超過で収束、aufhebung-only ポリシー�
     CHECK_EQ(w2.gap_status(many2.gapId), std::string("closed"));  // 3 > maxPersonas(2)
 }
 
-TEST_CASE("prompt: 調整指示は topic に注入され、除外発話は載らず、人間の意見は下駄で上位に来る") {
+TEST_CASE("prompt: 除外発話は載らず、人間の意見は下駄で上位に来る") {
     World w;
     const auto c = w.discussion("収束テスト 指示", {"persona:a", "user-123"}, "discord:1/50");
-    discord_hook::add_facilitator_directive(w.core->raw(), {WS, c.gapId, "もっと簡単な言葉で", std::string("author-9")});
     const auto noisy = w.say(c.sessionId, "persona:b", "ノイズ発言ZZZ");
     core::noise::exclude_utterance(w.core->raw(), noisy, std::string("noise"));
     std::vector<std::string> prompts;
@@ -33,15 +32,11 @@ TEST_CASE("prompt: 調整指示は topic に注入され、除外発話は載ら
     auto fac = pf::create_facilitator(w.deps(scripted_llm(&prompts, &mu)));
     fac->tick_once();
     CHECK_EQ(w.gap_status(c.gapId), std::string("closed"));
-    bool directive = false, author = false, noise = false, human_top = false;
+    bool noise = false, human_top = false;
     for (const auto& p : prompts) {
-        directive = directive || str::contains(p, "もっと簡単な言葉で");
-        author = author || str::contains(p, "author-9");
         noise = noise || str::contains(p, "ZZZ");
         human_top = human_top || str::contains(p, "人間「発言1」(+5 / 人間)");
     }
-    CHECK(directive);
-    CHECK(!author);  // author_id は prompt に出さない
     CHECK(!noise);
     CHECK(human_top);
 }

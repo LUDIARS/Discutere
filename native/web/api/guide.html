@@ -31,90 +31,47 @@
 </style></head><body><div class="wrap">
  <a class="back" href="/">← Discutere トップ</a>
  <h1>使い方ガイド</h1>
- <p class="sub">Discord のフォーラム / チャンネルで議論を回すための手引き</p>
+ <p class="sub">ブラウザで議論を始めて、結論を残すまで</p>
 
- <p class="lead">Discutere は <b>遊び（ゲーム）について自走で議論する Bot</b> です。あなたが議題を立てると、
- 複数の AI ペルソナ（司会・正論派・否定派・意見屋）が賛否を戦わせ、止揚（アウフヘーベン）で論点を
- 一つに収束させて結論を残します。投稿の入口は <b>フォーラム</b> が正路です。</p>
+ <p class="lead">Discutere は <b>遊び（ゲーム）について自走で議論する</b>ツールです。議題を入れると、
+ 複数の AI ペルソナが賛否を戦わせ、論点ごとの決着と結論を残します。</p>
 
- <h2>① フォーラムで議論を始める（正路）</h2>
+ <h2>① 議論を始める</h2>
  <div class="card">
-  <div class="t">手順</div>
   <ol>
-   <li>議論カテゴリのフォーラムチャンネル（例: <b>ゲーム議論</b>）で <b>新規ポストを作成</b>する。</li>
-   <li><b>タイトルに対象ゲーム名を入れる</b>（例:「モンスターストライクの面白いところ」）。タイトル＝議論の主題になる。</li>
-   <li>最初の本文（starter）を書いて投稿すると、その瞬間に議論が起動する。AI の返信と最終まとめは
-       <b>そのスレッド内</b>に出る。</li>
+   <li><a href="/flow">議論フロー</a>を開き、「＋新規議論開始」を押す。</li>
+   <li>ゲーム名とテーマを入れ、<b>議論の種類</b>（議論 / 改善 / 学習 / 壁打ち）を選ぶ。</li>
+   <li>必要なら観点タグを付ける。<span class="tag">機密</span> <span class="tag">内部</span> を付けた議論では、外部の声を集めず、参照もしない。</li>
+   <li>似ているゲームがあれば名前を入れる。遊んだ人の感想を集め、ゲームごとに同じ件数ずつ混ぜて使う。</li>
   </ol>
-  <p class="muted">※ ガイド対象は guild 内の <b>すべてのフォーラムチャンネル</b>（forum.enabled = {{forumEnabled}}）。個別設定は不要。</p>
- </div>
- <div class="card">
-  <div class="t">方向タグで議論の向きを変える</div>
-  <p>ポストに付けた<b>タグ</b>で議論の方向が決まる（部分一致）。</p>
-  <ul>
-   <li><span class="tag">改善提案</span> 系タグ → <b>課題を洗い出して具体的な改善案</b>を出し合って収束。<br>
-       <span class="muted">該当タグ名: {{improvementTagPills}}</span></li>
-   <li><span class="tag">面白さ</span> 系タグ → <b>何がどう面白いか</b>、体験の魅力を多角的に語り合って収束。<br>
-       <span class="muted">該当タグ名: {{funTagPills}}</span></li>
-   <li><b>タグ無し＝「面白さ」方向が既定。</b></li>
-  </ul>
- </div>
- <div class="card warn">
-  <div class="t">⚠ 対象ゲームが特定できないと議論は始まらない</div>
-  <p>分類器が「どのゲーム / ジャンルの話か」を特定できないポストは、噛み合わないので
-  <b>議論を開始せず記録のみ</b>に降格する。タイトルか本文に<b>具体的なゲーム名</b>を必ず入れること。</p>
  </div>
 
- <h2>② 議論の進み方と収束</h2>
+ <h2>② ペーパーを確認する</h2>
  <ul>
-  <li><b>後続の投稿</b>は、進行中の議論への<b>参加発言</b>として取り込まれる（新しい議題は立てない）。</li>
-  <li><b>人間の発言が最優先。</b>人が口を挟むと議論にミラーされ、AI が最優先で即応する。収束まとめでも人間意見が重視される。</li>
-  <li>facilitator が<b>止揚で論点を一つに収束</b>させると、そのスレッドを <b>ロック＋アーカイブ</b>し、
-      結論を <code>{{summaryChannelName}}</code> チャンネルへ転記する。</li>
-  <li>結論一覧は Discord の <code>/discutere-conclusions</code>、または
-      <a href="/learning">学習ビュー</a> で閲覧できる。</li>
+  <li>議論と改善は、始まる前に<b>ディスカッションペーパー</b>（議題の説明書）を確認できる。直接編集するか、ブロックごとに AI の改稿案を採用する。</li>
+  <li>「外部の声を取り込む」「似ているゲームを足す」で材料を追加できる。「戻す」で 1 つ前の内容に戻る。</li>
+  <li>「確定」にチェックを入れると議論を始められる。</li>
  </ul>
 
- <h2>③ 自動で作られる管理チャンネル</h2>
- <p class="muted">Bot に「チャンネルの管理」権限があれば、<code>{{managedCategoryName}}</code> カテゴリ配下に以下を自動作成する。</p>
+ <h2>③ 議論の後</h2>
+ <ul>
+  <li>結論は議論の画面と <a href="/learning">学習ビュー</a> で読める。「HTML で保存」「まとめを保存」で書き出せる。</li>
+  <li>途中で止まった議論は「止まった議論をやり直す」で、確定済みのペーパーから最初に回し直す。前の発言は残る。</li>
+  <li>結論が出た議論は「再議論の下書きを作る」で、内容を直してから別の議論として始められる。</li>
+ </ul>
+
+ <h2>④ ほかの画面</h2>
  <div class="kv">
-  <div class="k">{{dataLearningChannelName}}</div><div>URL を貼ると外部データのクロール取込に回す入口（→ ④）。</div>
-  <div class="k">{{summaryChannelName}}</div><div>収束した議論のまとめが集まる場所。</div>
+  <div class="k"><a href="/chat">チャット議論</a></div><div>AI と 1 つの部屋で話しながら議論する（整備中）。</div>
+  <div class="k"><a href="/survey">意見調査</a></div><div>施策への反応を、アンケート形式で見積もる。</div>
+  <div class="k"><a href="/level-check">レベルチェック</a></div><div>場面の配置と必要な技能の食い違いを調べる。</div>
  </div>
 
- <h2>④ データ学習依頼（クロール）</h2>
- <div class="card">
-  <p><code>{{dataLearningChannelName}}</code> チャンネルに<b>URL を貼るだけ</b>で、その先の議論データを取り込み、
-  学習ベースに加える（議論は起こさない）。ソースは URL から自動判定。</p>
-  <p class="muted">対応: Steam レビュー / YouTube コメント / ニコニコ / 一般 Web 記事 / Fandom / Reddit（reddit は API キー設定時）。</p>
- </div>
-
- <h2>⑤ ゲーム感想チャンネル（匿名収集）{{gameFeedbackDisabled}}</h2>
- <p><code>{{gameFeedbackCategoryName}}</code> カテゴリ配下のチャンネルへの投稿は、議論にはせず
- <b>匿名でゲーム感想として収集</b>する（📝 が付く）。誰が書いたかは保存しない。</p>
-
- <h2>⑥ slash コマンド</h2>
- <table>
-  <tr><th>コマンド</th><th>内容</th></tr>
-  <tr><td><code>/debate topic:…</code></td><td>議題を指定してパーティ議論を開始（司会＋キーマン＋意見、想定発話数で続行/停止を確認）。</td></tr>
-  <tr><td><code>/propose statement:…</code></td><td>跳躍的仮説を提案して自走議論を起こす。</td></tr>
-  <tr><td><code>/validate mode:…</code></td><td>仮説を検証する（theory=論理 / emotion=感情）。</td></tr>
-  <tr><td><code>/integrate</code> / <code>/reject</code></td><td>検証済み仮説を設計知見として統合 / 棄却。</td></tr>
-  <tr><td><code>/discutere-paper-gap type:...</code></td><td>レビュー中のディスカッションペーパー不足事項を専用UIで投稿し、調整へ反映。</td></tr>
-  <tr><td><code>/discutere-conclusions</code></td><td>収束した結論の一覧（gap 指定で裏の論述データ）。</td></tr>
-  <tr><td><code>/discutere-queue</code></td><td>進行中 session / 未処理 gap / 仮説の状況。</td></tr>
-  <tr><td><code>/discutere-status</code></td><td>persona-engine の稼働状態（ephemeral）。</td></tr>
-  <tr><td><code>/discutere-kill enabled:false</code></td><td>自走の全停止 / 再開（<b>admin 限定</b>）。</td></tr>
-  <tr><td><code>/discutere-backup</code></td><td>学習データを今すぐ S3 バックアップ（<b>admin 限定</b>）。</td></tr>
- </table>
-
- <h2>⑦ ルールと注意</h2>
+ <h2>⑤ ルールと注意</h2>
  <ul>
-  <li><b>個人データは保存しない。</b>公開された Discord の識別子と表示名以外は持たない。</li>
-  <li>admin コマンドは管理者 allowlist に登録された ID のみ実行できる。</li>
-  <li>議題は<b>ゲーム / 遊び</b>に関するものに限る（対象が定まらないと議論は始まらない → ①の⚠）。</li>
-  <li>平文チャンネルでの議論も後方互換で可能（現在の登録: <b>{{plainChannelCount}} 件</b>）。ただし<b>フォーラムが正路</b>。</li>
+  <li><b>個人データは保存しない。</b>外部から集めた声は、出所を示したうえで投稿者名を伏せて表示する。</li>
+  <li>議題は<b>ゲーム / 遊び</b>に関するものに限る。対象のゲーム名を入れると、議論が噛み合いやすい。</li>
  </ul>
 
- <div class="foot">LUDIARS / Discutere — loopback :3100 ・ <a href="/">トップへ戻る</a></div>
+ <div class="foot">LUDIARS / Discutere ・ <a href="/">トップへ戻る</a></div>
 </div></body></html>

@@ -2,7 +2,7 @@
 // src/flow/dispatch.ts の移植: 共通ディスパッチ (t7-entrypoints.md / OVERVIEW §9)。
 //
 // (theme, tags, flow, scene) を受け、議論タイプ (flow) に応じて対応するドライバを起動する
-// 単一入口。WebUI / Discord フォーラム投稿 / Slack の全経路がここに集約する。
+// 単一入口。WebUI / Slack の全経路がここに集約する。
 //
 //   - 議論 (discussion) → run_discussion_flow (中立投票) / flow.engine=dialectic なら run_dialectic_discussion_flow
 //   - 改善 (improvement) → run_improvement_flow (design_gap 機械スコア) / dialectic なら run_dialectic_improvement_flow

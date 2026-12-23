@@ -82,10 +82,6 @@ public:
         return {{"v1", "天井ありがたい", "youtube", std::string("https://example.com/v"), "論者#a1b2", 0.75},
                 {"v2", "x", "steam", std::nullopt, "外部の声", 1}};
     }
-    std::vector<std::string> list_facilitator_directives(const std::string& ws, const std::string& gap, int limit) override {
-        calls.push_back(Json::array({"dir", ws, gap, limit}));
-        return strings(s_["directives"]);
-    }
     std::string propose_hypothesis(const ProposeHypothesisInput&) override { return "x"; }
     std::string post_utterance(const PostUtteranceInput&) override { return "x"; }
     std::optional<std::string> find_active_discussion_session(const std::string& ws) override {

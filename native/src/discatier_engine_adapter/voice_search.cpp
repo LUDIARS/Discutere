@@ -16,7 +16,7 @@
 #include "discatier_engine_adapter/game_aliases.hpp"
 #include "discatier_engine_adapter/keyword_terms.hpp"
 #include "discatier_engine_adapter/ludus_term_aliases.hpp"
-#include "discord_hook/reactions.hpp"
+#include "opinion_scores/store.hpp"
 
 namespace di::discatier_engine_adapter {
 
@@ -151,7 +151,7 @@ std::vector<ScoredVoiceRow> search_external_voice_rows(core::Core& core, const s
     const auto key_terms = build_search_terms(core, workspace_id, terms);
 
     // opinion_scores はリアクション系テーブル。boot 前/単体呼び出しでも落ちないよう冪等保証。
-    discord_hook::ensure_reaction_tables(core.raw());
+    opinion_scores::ensure_opinion_score_table(core.raw());
     const auto excluded = core::noise::list_excluded_ids(core.raw());
     std::vector<VoiceRow> rows;
     for (auto& r : fetch_candidates(core, workspace_id, key_terms))
@@ -165,7 +165,7 @@ std::vector<ScoredVoiceRow> search_external_voice_rows(core::Core& core, const s
         double hits = 0;
         for (const auto& t : key_terms)
             if (str::contains(lc, t)) hits += 1;
-        const double opinion = static_cast<double>(discord_hook::get_opinion_score(core.raw(), r.id));
+        const double opinion = static_cast<double>(opinion_scores::get_opinion_score(core.raw(), r.id));
         const double score = hits * 10 + opinion;
         // 関連語ヒットも支持スコアも無い声は議論を薄めるので落とす。
         if (score > 0) scored.push_back({&r, score});

@@ -23,7 +23,6 @@ struct DiagnosticLimits {
     std::size_t conditions = 16;
     std::size_t responseBytes = 131'072;
     std::size_t resultBytes = 524'288;
-    std::size_t discordInputChars = 6'000;
     long long timeoutMs = 60'000;
 };
 inline constexpr DiagnosticLimits DIAGNOSTIC_LIMITS{};

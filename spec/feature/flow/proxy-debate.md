@@ -18,7 +18,7 @@
 
 - 観点タグ **「代理」** を付けた議論/改善で、議題に `代理: 論者#xxxxxx, 論者#yyyyyy` を書く
   (任意で `ジャンル: <id>`。2 人に共通するジャンルが 1 つなら省略可)。
-  Discord はフォーラムタグ「代理」(ClientReady で自動用意) + スレッド名/starter、Web は議題欄とタグ。
+  Web の議題欄とタグで指定する。
 - `flow.proxy.enabled=false` (既定) / `機密`・`内部` タグ / 指定が無い・人物像が使えない ときは
   **ProxyRequestError で止める** (黙って通常議論にしない)。
 - 代理議論は `flow.engine` に依らず dialectic エンジンで回る (`dispatch.ts` → `proxy/resolve.ts`)。

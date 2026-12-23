@@ -12,18 +12,13 @@ description: 配置・遭遇・技能・予測可能性を一回だけ比較し�
 
 ## 実際の入口
 
-Discord の `/level-check` に次を指定する。
-
-- `level`: 目指す体験・配置・遭遇・技能・適用ルールを含む場面本文。必須、最大6,000文字。
-- `baseline`: 比較対象の本文。任意、最大6,000文字。
-- `input`: `{"references":[...],"playModel":{...}}` のJSON文字列。任意、最大6,000文字。`levelText` やその他のキーはここに入れない。
-
-同じ回答に結果を返す。長い結果はUTF-8の `level-check.json` 添付になる。
-回答はephemeral、メンション無効。LLM未設定・不正JSON・上限超過・タイムアウトは「診断失敗」となる。
-`/debate` や一般の議論コマンドへ代替しない。
+ブラウザで `/level-check` を開くか、`POST /api/level-check` に `LevelCheckRequest` の JSON (上限512KB) を送る。
+本文は `levelText` (必須)・`baselineText`・`references`・`playModel` を持つ。
+応答は `{"ok":true,"result":{...}}`。失敗は `{"ok":false,"code":...,"error":...}` で、入力の誤り400 / LLM未設定503 / 時間切れ504 / LLMの結果が不正502。
+一般の議論へ代替しない。
 
 長い資料やアプリからの再利用には、既存の構成済み `LLMClient` を注入するTypeScript toolを使う。
-新サービス、HTTPエンドポイント、秘密情報読込は必要ない。
+新サービスや秘密情報の読込は必要ない。
 
 ```typescript
 import { checkLevelConsistency } from "./src/level-check/tool.js";
@@ -80,7 +75,6 @@ LLMの数値出力は受理せず、サーバ計算だけが `kind: play_envelop
 分類には両側の引用、固定した比較条件、領域を示す資料が必要。bothにはmechanics/level両方の資料が必要。
 配置問題をルールの欠陥と断定せず、原因を切り分ける材料がない場合はunknown。
 play_envelopeは数値幅だけなのでcauseDomain=unknown。実機の原因・面白さを証明したとは表示しない。
-ルール・資源・MDAの整合性だけを見る場合はmechanics-checkを使う。
 
 ## 上限と例
 
@@ -89,12 +83,12 @@ toolでは企画・比較各20,000文字、参照16件/各8,000文字、資料�
 場面の適用ルール/配置/技能帯/情報/開始状態は各480文字、追加条件は8件/各512文字。
 LLMの各配列32件、所見本文各2,048文字、条件/未確認各16件。LLM JSONは128KiB。
 サーバが最大16件の数値所見と条件不足のgap、unknown比較のgap、観測不足のgapを合成する。
-最終JSONおよび整形済みDiscord添付は512KiB以内。超過は切り捨てず明示エラー。
+最終JSONおよび整形済みの出力は512KiB以内。超過は切り捨てず明示エラー。
 
 `examples/request.json` は**架空の企画・架空のElegantia資料・架空の模型**を含むtool入力。
-DiscordではlevelTextを `level`、baselineTextを `baseline`、references/playModelだけを `input` へコピーする。
+画面ではlevelTextを「場面の説明」、baselineTextを「比べる場面」、references/playModelだけを「参考資料と数値の模型」へ貼り付ける。
 `examples/result.json` はその条件で想定される構造例で、実LLMやシミュレーションの実行記録ではない。
 採否を求めるときは、目指す体験や許容できる到達幅の基準も企画本文に書く。
 
-検証コードは `npm run test:level-check` と `npm run test:discord-hook` に登録済み。
+検証コードは `npm run test:level-check` と C++ の `level_check` のテストに登録済み。
 実行許可は作業ごとの指示に従う。仕様の正本は `spec/feature/level-check.md`。

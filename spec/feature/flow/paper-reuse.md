@@ -15,9 +15,7 @@
 
 ## 指定のしかた
 
-- Discord: フォーラムのスレッド名か starter 本文に `ペーパー#12` (`ペーパー 12` / `paper#12` / 全角数字も可)。
-  スレッドに「♻️ ペーパー #12「…」のメカニクス n 件・ゲーム内容・声 m 件 (集め直しません) を使い回します。」と知らせる。
-  番号が無ければ「見つからないため、通常どおり材料を集めます」と知らせて通常の準備に戻る。
+- 本文中の指定は `ペーパー#12` (`ペーパー 12` / `paper#12` / 全角数字も可) の形を読む。
 - Web (`/flow`): 開始フォームの「使い回すペーパー番号」欄 (`reusePaperNo`)。欄が空なら本文中の `ペーパー#N` を読む。
 - 番号は議論一覧の議論番号 (`discussion_paper.discussion_no`)。下書きも対象。
 
@@ -29,13 +27,11 @@
   議題で引ける声を最大 `PAPER_VOICE_LIMIT` (200) 件。空の保存は既存を消さない。失敗は議論を止めない。
 - 保存した声の検索 (`storedVoiceLookup`): 検索語 (`extractKeyTerms`) を多く含む声を先に、同点は保存順。
   一致しなくても保存した声を返す (使い回した声を必ず議論に渡す)。
-- Discord の議論開始で、そのスレッドのメモリ上の声の検索が無い (再起動後のやり直し等) ときは、保存した声で議論する。
-  Web の承認は、使い回した声 > そのセッションに保存済みの声 > 外部の声検索 の順で使う。
+- Web の承認は、使い回した声 > そのセッションに保存済みの声 > 外部の声検索 の順で使う。
 
 ## 実装
 
 - `src/flow/paper-reuse.ts`: `parseReusePaperNo` / `loadReusablePaper` / `mergeReusedContext` / `describeReuse`
 - `src/flow/paper-voices.ts`: `savePaperVoices` / `loadPaperVoices` / `storedVoiceLookup` / `sessionVoiceLookup`
-- 配線: `src/flow/discord-live.ts` (`resolveReusedPaper` / `saveThreadVoices` / 議論開始時の復元) と
-  `src/flow/web/routes.ts` (`/api/flow/start` の `reusePaperNo`、`startApprovedFlow`)、`src/flow/web/page.ts` (入力欄)
+- 配線: `src/flow/web/routes.ts` (`/api/flow/start` の `reusePaperNo`、`startApprovedFlow`)、`src/flow/web/page.ts` (入力欄)
 - テスト: `tests/flow/paper-reuse.test.ts`

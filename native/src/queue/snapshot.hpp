@@ -57,7 +57,4 @@ Json to_json(const QueueSnapshot& snap);
 QueueSnapshot build_queue_snapshot(sql::Database& core_db, sql::Database* pe_db, const std::string& workspace_id,
                                    std::optional<std::int64_t> now_ms = std::nullopt);
 
-/** slash / ログ向けの短い人間可読サマリ (Discord 2000 字制限を意識して上位のみ、1900 字で切る)。 */
-std::string format_queue_text(const QueueSnapshot& snap);
-
 } // namespace di::queue

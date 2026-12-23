@@ -40,7 +40,6 @@ Discatier KG + persona-engine.db + discutere.db を tar.gz にまとめて S3 (G
 |---|---|---|
 | 自動 (月次) | `enabled=true` で起動中プロセスが `intervalDays` ごとに実行 | — |
 | 手動 (script) | `npm run backup` | ローカル実行者 |
-| 手動 (slash) | `/discutere-backup` | admin (`discord.adminIds`) |
 
 ## 疎通確認
 

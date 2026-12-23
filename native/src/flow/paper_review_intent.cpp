@@ -1,7 +1,6 @@
 #include "flow/paper_review_intent.hpp"
 
 #include <algorithm>
-#include <array>
 #include <set>
 
 #include "base/strings.hpp"
@@ -10,15 +9,6 @@
 namespace di::flow {
 
 namespace {
-
-struct Range {
-    std::uint32_t first;
-    std::uint32_t last;
-};
-
-constexpr Range kLetterNumber[] = {
-#include "flow/unicode_letter_number.inc"
-};
 
 // VOICES_RE の展開: (外部の声|ユーザー?の声|プレイヤーの声|生の声|口コミ|(感想|レビュー|コメント|反応)を?(取り込|取りこ|集め|拾|追加|入れ))
 const std::vector<std::string>& voices_phrases() {
@@ -177,63 +167,13 @@ std::vector<std::string> uniq(const std::vector<std::string>& values) {
     return out;
 }
 
-// 調整指示になっていない短い返信 (相づち・否定・別の質問への回答)。ペーパーを書き換えない。
-const std::set<std::string>& non_instruction_replies() {
-    static const std::set<std::string> set = {
-        "ない", "無い", "なし", "無し", "ないです", "なしです", "ありません", "特にない", "特になし",
-        "とくにない", "とくになし", "なにもない", "何もない", "大丈夫", "だいじょうぶ", "大丈夫です",
-        "はい", "いいえ", "うん", "ううん", "いいよ", "りょうかい", "了解", "わかった", "分かった",
-        "ありがとう", "ありがとうございます", "どうも", "そう", "そうです", "違う", "ちがう",
-        "no", "none", "nope", "yes", "yep", "thanks", "thx",
-    };
-    return set;
-}
-
 } // namespace
-
-bool is_letter_or_number(std::uint32_t cp) {
-    const auto* end = std::end(kLetterNumber);
-    const auto* it = std::upper_bound(std::begin(kLetterNumber), end, cp,
-                                      [](std::uint32_t value, const Range& r) { return value < r.first; });
-    if (it == std::begin(kLetterNumber)) return false;
-    --it;
-    return cp >= it->first && cp <= it->last;
-}
 
 std::string paper_review_intent_label(const PaperReviewIntentKind& kind) {
     if (kind == "adjust") return "議論内容の調整";
     if (kind == "voices") return "外部の声の取り込み";
     if (kind == "similar_games") return "類似するゲーム (メカニクスの代替)";
     return "";
-}
-
-bool is_non_instruction_reply(std::string_view raw) {
-    std::string t = str::to_lower(str::trim(raw));
-    // .replace(/[。、.,!！?？~〜ー\s]+$/u, "")
-    t = strip_trailing(t, [](std::uint32_t cp) {
-        return cp == U'。' || cp == U'、' || cp == '.' || cp == ',' || cp == '!' || cp == U'！' || cp == '?' ||
-               cp == U'？' || cp == '~' || cp == U'〜' || cp == U'ー' || str::is_js_space(cp);
-    });
-    // .replace(/^[\s「『]+|[」』]+$/gu, "") — 先頭の連続と末尾の連続を落とす (2 つの文字集合は重ならない)
-    {
-        const auto cps = str::codepoints(t);
-        std::size_t begin = 0;
-        while (begin < cps.size() && (str::is_js_space(cps[begin]) || cps[begin] == U'「' || cps[begin] == U'『')) ++begin;
-        std::size_t end = cps.size();
-        while (end > begin && (cps[end - 1] == U'」' || cps[end - 1] == U'』')) --end;
-        t = str::from_codepoints(std::vector<std::uint32_t>(cps.begin() + static_cast<std::ptrdiff_t>(begin),
-                                                            cps.begin() + static_cast<std::ptrdiff_t>(end)));
-    }
-    if (str::js_length(t) <= 1) return true;
-    bool has_letter = false;
-    for (auto cp : str::codepoints(t)) {
-        if (is_letter_or_number(cp)) {
-            has_letter = true;
-            break;
-        }
-    }
-    if (!has_letter) return true;  // 記号・絵文字だけ
-    return non_instruction_replies().count(t) > 0;
 }
 
 PaperReviewIntent classify_paper_review_intent(std::string_view raw) {

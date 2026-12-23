@@ -1,11 +1,10 @@
-// design-diagnostic (contracts / prompt-contract / validation) と level-check・mechanics-check の契約のテスト。
+// design-diagnostic (contracts / prompt-contract / validation) と level-check の契約のテスト。
 #include "base/strings.hpp"
 #include "check.hpp"
 #include "design_diagnostic/contracts.hpp"
 #include "design_diagnostic/prompt_contract.hpp"
 #include "design_diagnostic/validation.hpp"
 #include "level_check/contracts.hpp"
-#include "mechanics_check/contracts.hpp"
 #include "w1d_support.hpp"
 
 using namespace di;
@@ -70,7 +69,6 @@ TEST_CASE("contracts serialize with TS keys") {
     CHECK_EQ(DIAGNOSTIC_LIMITS.resultBytes, std::size_t(524'288));
     CHECK_EQ(level_check::LEVEL_CHECK_LIMITS.totalOutcomes, std::size_t(256));
     CHECK_EQ(level_check::LEVEL_CHECK_LIMITS.findingsPerKind, std::size_t(32));
-    CHECK_EQ(mechanics_check::mechanics_difference_kinds().size(), std::size_t(4));
     CHECK_EQ(level_check::level_difference_kinds().size(), std::size_t(5));
 
     level_check::PlayEnvelopeDifference env;

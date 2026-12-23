@@ -35,7 +35,7 @@ ctest --test-dir native/build --output-on-failure
 curl -fsS http://127.0.0.1:3110/health
 ```
 
-正常時は `{"status":"ok","service":"discutere"}` が返る。ローカル開発では Bot トークンがなければ Gateway 接続をスキップする。本番起動時はトークンが必須。[Discord 連携](discord.ja.md)を参照。
+正常時は `{"status":"ok","service":"discutere"}` が返る。
 
 PDF・DOCX のテキスト抽出やバックアップのアーカイブ作成には別プロセスが必要。[補助ツールのセットアップ](commands.ja.md)を参照。
 

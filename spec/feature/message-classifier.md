@@ -1,7 +1,7 @@
 # メッセージ分類器 (投稿 → 議題化判定)
 
-Discord に投稿された非アプリ発言を「議論を起こすべきか / 記録だけか」へ振り分ける
-判定器。`classifyDiscordMessage` (`src/discord-hook/auto-discussion.ts`) が本体。
+Web チャットに投稿された発言を「議論を起こすべきか / 記録だけか」へ振り分ける
+判定器。`classify_message` (`native/src/auto_discussion/starter.cpp`) が本体。
 
 ## 位置づけ — 議論ループ内の 3 つの LLM 判定のうちの 1 つ
 
@@ -11,22 +11,17 @@ DESIGN](../persona-engine/DESIGN.md))。
 
 | # | 判定 | 実装 | モデル方針 |
 |---|------|------|-----------|
-| 1 | **分類器** — 投稿→議題化 (start_discussion / record_only、category) | `classifyDiscordMessage` | **Haiku** (本 spec) |
+| 1 | **分類器** — 投稿→議題化 (start_discussion / record_only、category) | `classify_message` | **Haiku** (本 spec) |
 | 2 | ファシリテーター — 拡張 / 収束 / 止揚 + 収束まとめ | `src/facilitator/` | 据え置き (persona engine LLM) |
 | 3 | ペルソナ発話 — skip 判断 + 発話本文を 1 コールで両方 | prompt-builder→llm.invoke→handler | worker-pool (Opus/GPT/Sonnet) |
 
 分類器は判定の最前段であり、ここで `record_only` になれば後段のペルソナ / facilitator
 の LLM は一切走らない。よって**軽量モデルで速く・安く回す**のが要件。
 
-## 入力経路 (非アプリ発言だけを拾う)
+## 入力経路
 
-Discord Gateway の `MessageCreate` で **bot 発言は取り込み前に破棄** される
-(`gateway.ts`: `if (msg.author?.bot) return;`)。ペルソナの発話は webhook (bot) なので
-ここに乗らない。つまり分類器に届くのは **人間 / 外部由来の非アプリ発言だけ**。
-
-- 平文議論チャンネル (`discord.discussionChannelIds`) と フォーラム starter は
-  `routeInboundMessage` / `routeForumPost` → `classifyInboundMessage` 経由で分類器へ。
-- フォーラムスレッドのタイトルは議論の主題 (対象ゲーム) として `threadTitle` で渡る。
+`POST /api/chat/:room/messages` の人間の発言だけが届く。ペルソナの発話は core に直接保存されるので、ここには乗らない。
+議論が立っていない room の発言だけを分類器に渡す。
 
 ## バックエンド — Haiku を Lictor 経由 / API のどちらでも
 
@@ -75,7 +70,7 @@ LLM は次の JSON のみを返す (周辺説明は許容、最初の `{...}` �
 
 ## フォールバック (regex)
 
-LLM 不在 / 失敗 / `backend=off` のときは `classifyDiscordMessageFallback` が
+LLM 不在 / 失敗 / `backend=off` のときは フォールバックが
 キーワード規則で判定する (`?？` / 疑問詞 / ゲーム用語 → start_discussion、`/`・URL
 のみ → command_like、信号不足 → noise)。**LLM 経路が死んでも議題化は止まらない**。
 

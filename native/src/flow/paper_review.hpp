@@ -182,13 +182,11 @@ PaperEditResult apply_paper_edit(const PaperDraft& draft, const std::string& ins
 /** 外部入力 (Web フォームの直接編集 JSON / 本文 md) を PaperDraft に正規化する。不正は fallback。 */
 PaperDraft coerce_paper_draft(const Json& raw, const PaperDraft& fallback);
 
-/** ペーパー + 情報サマリを人間向け markdown にする (Discord 投稿 / Web 表示で共有)。 */
+/** ペーパー + 情報サマリを人間向け markdown にする 。 */
 std::string render_paper_review(const PaperDraft& draft, const PaperReviewInfo& info);
 
 /** 承認語かどうか (「開始」「承認」「approve」等)。 */
 bool is_approval_text(std::string_view text);
-/** 「戻す」語かどうか。 */
-bool is_revert_text(std::string_view text);
 
 struct BlockReviewResult {
     std::string blockId;

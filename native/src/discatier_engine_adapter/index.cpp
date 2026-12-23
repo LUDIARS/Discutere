@@ -8,7 +8,6 @@
 #include "crawler/sources/attribution_store.hpp"
 #include "crawler/sources/persona.hpp"
 #include "discatier_engine_adapter/voice_search.hpp"
-#include "discord_hook/facilitator_directives.hpp"
 #include "visualize/dump.hpp"
 
 namespace di::discatier_engine_adapter {
@@ -125,11 +124,6 @@ public:
         }
         attribution->close();
         return out;
-    }
-
-    std::vector<std::string> list_facilitator_directives(const std::string& workspace_id, const std::string& gap_id, int limit) override {
-        // サイドカー表は list_facilitator_directives 内で冪等確保される (boot 前でも落ちない)。
-        return discord_hook::list_facilitator_directives(core_.raw(), workspace_id, gap_id, limit);
     }
 
     std::string propose_hypothesis(const pe::ProposeHypothesisInput& input) override {

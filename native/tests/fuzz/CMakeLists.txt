@@ -4,7 +4,7 @@
 #     cmake -S native -B build-fuzz -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
 #       -DCMAKE_BUILD_TYPE=Debug -DDI_SANITIZE=address,undefined -DDI_FUZZ=ON
 #     build-fuzz/tests/fuzz/di_fuzz_json -max_total_time=30 native/tests/fuzz/corpus/json
-set(DI_FUZZ_ENTRIES json gateway_frame claude_cli_result s3_xml front_matter)
+set(DI_FUZZ_ENTRIES json claude_cli_result s3_xml front_matter)
 foreach(name ${DI_FUZZ_ENTRIES})
   set(source ${CMAKE_CURRENT_SOURCE_DIR}/fuzz_${name}.cpp)
   add_executable(di_fuzz_regress_${name} ${source} ${CMAKE_CURRENT_SOURCE_DIR}/regress_main.cpp)

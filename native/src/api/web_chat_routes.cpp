@@ -158,7 +158,7 @@ http::Router web_chat_routes() {
             // 立っていれば event-bridge が人間発話として進行中議論にミラーし即応させる。
             bool seeded = false;
             if (deps.classifyInboundMessage && !web_chat::web_discussion_exists(*core, deps.workspaceId, room)) {
-                discord_hook::DiscordAutoDiscussionInput input;
+                auto_discussion::AutoDiscussionInput input;
                 input.workspaceId = deps.workspaceId;
                 input.guildId = "web";
                 input.channelId = room;

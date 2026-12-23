@@ -15,7 +15,7 @@
 #include "config.hpp"
 #include "core/index.hpp"
 #include "core/test_util.hpp"
-#include "discord_hook/reactions.hpp"
+#include "opinion_scores/store.hpp"
 #include "middleware/auth.hpp"
 #include "persona_engine/facilitator/facilitator.hpp"
 #include "persona_engine/index.hpp"
@@ -70,12 +70,10 @@ struct Env {
         config::reset_config_for_test();
         api::set_persona_engine(nullptr);
         api::set_facilitator(nullptr);
-        api::set_gateway_sweeper(nullptr); api::set_gateway_thread_starter(nullptr);
     }
     ~Env() {
         api::set_persona_engine(nullptr);
         api::set_facilitator(nullptr);
-        api::set_gateway_sweeper(nullptr); api::set_gateway_thread_starter(nullptr);
         config::reset_config_for_test();
     }
     std::unique_ptr<core::Core> core() { return core::create_core(kg, dir.file("events.jsonl")); }
@@ -129,10 +127,9 @@ std::shared_ptr<persona_engine::PersonaEngineHandle> make_engine(const std::stri
 const std::vector<std::pair<std::string, std::string>> kAdminRoutes = {
     {"POST", "/api/admin/rules/enabled"},       {"POST", "/api/admin/session/reset"},    {"POST", "/api/admin/gaps/g1/dismiss"},
     {"POST", "/api/admin/gaps/dismiss-open"},   {"POST", "/api/admin/sessions/s1/close"}, {"POST", "/api/admin/sessions/s1/converge"},
-    {"GET", "/api/admin/status"},               {"POST", "/api/admin/seed-sweep"},       {"GET", "/api/admin/learning/topics"},
+    {"GET", "/api/admin/status"},  {"GET", "/api/admin/learning/topics"},
     {"GET", "/api/admin/metrics/personas"},     {"GET", "/api/admin/metrics/rules"},     {"GET", "/api/admin/rules"},
     {"GET", "/api/admin/rules/r1/logs"},        {"GET", "/api/admin/consensus/g1/personas"}, {"POST", "/api/admin/gaps"},
-    {"POST", "/api/admin/forum/threads/123/start"},
 };
 
 } // namespace w3m_admin_routes_support

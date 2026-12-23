@@ -3,7 +3,7 @@ export const DIAGNOSTIC_LIMITS = {
   documentChars: 20_000, referenceChars: 8_000, totalTextChars: 64_000,
   references: 16, findingsPerKind: 32, shortTextChars: 512, statementChars: 2_048,
   conditions: 16, responseBytes: 131_072, resultBytes: 524_288,
-  discordInputChars: 6_000, timeoutMs: 60_000,
+  timeoutMs: 60_000,
 } as const;
 export type EvidenceKind = "specification" | "static_implementation" | "observation" | "model_assumption" | "causal_hypothesis";
 export type CauseDomain = "mechanics" | "level" | "both" | "unknown";

@@ -23,8 +23,6 @@ struct Bindings {
     std::mutex m;
     std::shared_ptr<persona_engine::PersonaEngineHandle> engine;
     std::shared_ptr<persona_engine::facilitator::Facilitator> facilitator;
-    GatewaySweeper sweeper;
-    GatewayThreadStarter thread_starter;
     bool runtime_enabled = true;
 };
 
@@ -78,14 +76,6 @@ std::shared_ptr<persona_engine::PersonaEngineHandle> get_persona_engine() { retu
 void set_facilitator(std::shared_ptr<persona_engine::facilitator::Facilitator> f) {
     std::lock_guard lock(bindings().m);
     bindings().facilitator = std::move(f);
-}
-void set_gateway_sweeper(GatewaySweeper sweeper) {
-    std::lock_guard lock(bindings().m);
-    bindings().sweeper = std::move(sweeper);
-}
-void set_gateway_thread_starter(GatewayThreadStarter starter) {
-    std::lock_guard lock(bindings().m);
-    bindings().thread_starter = std::move(starter);
 }
 
 http::Router admin_routes() {
@@ -232,52 +222,6 @@ http::Router admin_routes() {
                                          {"persona_count", persona_count},
                                          {"rule_count", rule_count},
                                          {"recent_rule_logs", logs}});
-    });
-
-    // FEATURE ⑤b: 未検知 (👀 無し) 投稿を再スイープして議論の種にする。
-    router.post("/admin/seed-sweep", [](http::Request& c) {
-        if (auto guard = middleware::require_admin(c)) return *guard;
-        GatewaySweeper sweeper;
-        {
-            std::lock_guard lock(bindings().m);
-            sweeper = bindings().sweeper;
-        }
-        if (!sweeper) return http::Response::json(Json{{"error", "gateway not initialized"}}, 503);
-        const auto body = body_json(c).value_or(Json::object());
-        const Json* v = member(body, "limit");
-        std::optional<double> limit;
-        if (v && json_truthy(*v)) {
-            const double n = persona_engine::facilitator::js_number_of(v);
-            if (n > 0) limit = std::min(100.0, n);  // NaN は比較が偽 → 未指定
-        }
-        try {
-            const auto r = sweeper(limit);
-            return http::Response::json(Json{{"ok", true}, {"scanned", r.scanned}, {"seeded", r.seeded}});
-        } catch (const std::exception& err) {
-            return http::Response::json(Json{{"error", err.what()}}, 500);
-        }
-    });
-
-    // 受信できなかった既存のフォーラムスレッドを、新規投稿と同じ経路で起動する。
-    router.post("/admin/forum/threads/:id/start", [](http::Request& c) {
-        if (auto guard = middleware::require_admin(c)) return *guard;
-        const std::string id = c.param("id");
-        if (id.empty() || id.find_first_not_of("0123456789") != std::string::npos) {
-            return http::Response::json(Json{{"error", "invalid thread id"}}, 400);
-        }
-        GatewayThreadStarter starter;
-        {
-            std::lock_guard lock(bindings().m);
-            starter = bindings().thread_starter;
-        }
-        if (!starter) return http::Response::json(Json{{"error", "gateway not initialized"}}, 503);
-        try {
-            const auto r = starter(id);
-            if (!r.queued) return http::Response::json(Json{{"ok", false}, {"reason", r.reason}}, 409);
-            return http::Response::json(Json{{"ok", true}});
-        } catch (const std::exception& err) {
-            return http::Response::json(Json{{"error", err.what()}}, 500);
-        }
     });
 
     router.get("/admin/learning/topics", [](http::Request& c) {

@@ -64,6 +64,6 @@ LLM が暴走しないよう、session 単位で発火回数に上限を設け�
 | `bridgePollMs` | 2000 | events テーブルの polling 周期 |
 
 発火カウンタは `session_rule_fires` テーブルに永続化され、再起動を跨いで cap が効く。
-緊急停止は Discord で `/discutere-kill enabled:false` (admin)、解放は dashboard の Session ops。
+緊急停止は `POST /api/admin/rules/enabled` (admin)、解放は dashboard の Session ops。
 
-Discord 側の設定は [discord.md](discord.md)、全キーは [config-reference.md](config-reference.md)。
+全キーは [config-reference.md](config-reference.md)。

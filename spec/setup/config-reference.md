@@ -11,7 +11,7 @@ default < discutere.config.json < env
 - config ファイルパスは env `DISCUTERE_CONFIG` で変更可 (既定 `./discutere.config.json`)。
 - 実装は [`src/config.ts`](../../src/config.ts) の単一 typed config。
 - 雛形は [`discutere.config.example.json`](../../discutere.config.example.json)。
-- **秘密情報 (botToken / anthropicApiKey / AWS 鍵) は Excubitor Vault で管理し、起動時に env へ注入する**。
+- **秘密情報 (anthropicApiKey / AWS 鍵) は Excubitor Vault で管理し、起動時に env へ注入する**。
 - 非秘密の運用環境変数は `excubitor.catalog.yaml` の `env` に置く。
 - Ex 内の優先順は topology < catalog env < 暗号化 runtime config < Vault。
 - `.env` 生成・読込、Infisical 接続は行わない。必須設定の欠落は既存の startup guard と利用機能の入口で拒否する。
@@ -53,19 +53,6 @@ default < discutere.config.json < env
 | `llm.gitBashPath` | `CLAUDE_CODE_GIT_BASH_PATH` | — | **Windows + claude-cli で必須** |
 
 → 詳細は [llm.md](llm.md)。
-
-## discord
-
-| config | env | 既定 | 説明 |
-|---|---|---|---|
-| `discord.botToken` | `DISCUTERE_DISCORD_BOT_TOKEN` | — | Gateway 接続 (空なら skip) |
-| `discord.applicationId` | `DISCUTERE_DISCORD_APPLICATION_ID` | 自動解決 | slash 自動登録 |
-| `discord.guildIds` | `DISCUTERE_DISCORD_GUILD_IDS` (カンマ区切り) | `[]` | 運用 guild 群 |
-| `discord.guildId` (後方互換) | `DISCUTERE_DISCORD_GUILD_ID` | — | 旧 単数。`guildIds` に統合 |
-| `discord.adminIds` | `DISCUTERE_DISCORD_ADMIN_IDS` (カンマ区切り) | `[]` | admin slash 認可 (空=全 deny) |
-| `discord.discussionChannelIds` | `DISCUTERE_DISCORD_DISCUSSION_CHANNELS` (カンマ区切り) | `[]` | 平文取り込み ch (空=取り込まない) |
-
-→ 詳細は [discord.md](discord.md) / [multi-server.md](multi-server.md)。
 
 ## opinionSurvey (Di 2.0 アンケート型の意見分析)
 

@@ -45,7 +45,7 @@ struct DiscatierAdapterOptions {
     std::function<void(const std::string& error, const std::string& type, const std::string& id)> onAutoExportError;
     /**
      * PR-I: 議論 utterance / hypothesis を作った直後に呼ぶ callback (呼んだスレッドで呼ぶ)。
-     * Discord 議論 bridge から差し込む (= AI 発話を Discord channel に投稿)。重い I/O は callback 側で
+     * 重い I/O は callback 側で
      * background_executor に渡すこと。例外は on_auto_export_error に流して無視する (= 議論を止めない)。
      */
     std::function<void(const PostedUtterance&)> onPostedUtterance;

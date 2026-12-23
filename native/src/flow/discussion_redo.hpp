@@ -4,12 +4,8 @@
 // 確定済みのペーパーで議論を最初から回し直す。
 #include <optional>
 #include <string>
-#include <string_view>
 
 namespace di::flow {
-
-/** やり直しの合図とみなす返信 (trim 後の先頭一致: 再開 / やり直し / やりなおし / 再議論 / もう一度 / もういちど)。 */
-bool is_redo_text(std::string_view text);
 
 struct RedoPaper {
     std::string status;

@@ -1,11 +1,11 @@
 # Discutere アーキテクチャ概観
 
-**遊びの議論プラットフォーム (Discatier)** — Discord-only の自走議論 ChatBot。
+**遊びの議論プラットフォーム (Discatier)** — Web で動く自走議論ツール。Discord には接続しない ([feature/discord-removal.md](./feature/discord-removal.md))。
 本書は全体像を 5 つの観点で俯瞰し、詳細は各 DESIGN spec へ橋渡しする索引。
 
 ```
- Discord (人間 / 外部URL)
-        │  MessageCreate (bot発言は破棄)
+ Web チャット (人間)
+        │  POST /api/chat/:room/messages
         ▼
  ┌──────────────┐   start_discussion?    ┌──────────────────────┐
  │ 分類器 #LLM① │ ─────────────────────▶ │ Discatier Core (KG)  │ designGap / hypothesis / utterance
@@ -20,9 +20,9 @@
    発話 #LLM③    │ worker-pool (Lictor 常駐 CLI)  │ facilitator #LLM②
                  ▼                                ▼
         con/pro/opinion 各ペルソナ          拡張 / 収束 / 止揚 + まとめ
-                 │ webhook で人間名投稿
+                 │ core に保存
                  ▼
-            Discord (議論が流れる)
+            ブラウザ (ポーリングで表示)
 ```
 
 LLM が呼ばれるのは **3 か所だけ** (①分類器 / ②ファシリテーター / ③ペルソナ発話)。
@@ -79,10 +79,7 @@ LLM が呼ばれるのは **3 か所だけ** (①分類器 / ②ファシリテ�
 - 議論の流れを見て **論点を絞る / 止揚 (アウフヘーベン) で対立を統合 / 収束を促す**。
   自走 debate では `tick-facilitator-steer` ルールで定期起動、人間発言には
   `human-facilitator` (event, 短 cooldown) で最優先即応。
-- **収束まとめ**: facilitator が gap を closed にすると `onConverged` が発火 →
-  フォーラムスレッドを lock + archive し、まとめを「まとめ投稿」へ転記。
-- フォーラムの**タグで方向を steer**: 「改善提案」系 → 課題抽出+改善案 /「面白さ」系
-  → 魅力の語り合い (既定)。
+- **収束まとめ**: facilitator が gap を closed にすると `onConverged` が発火する。
 - 収束まとめ等の要約は persona engine の LLM (summarizer) を使い、分類器の Haiku 化
   とは独立 (モデルを分離している)。
 
@@ -94,12 +91,12 @@ LLM が呼ばれるのは **3 か所だけ** (①分類器 / ②ファシリテ�
 - **データモデル** (Discatier Core, Event Sourcing): `DesignGap` (議論の種) →
   `Hypothesis` (仮説) → `Utterance` (発話)。persona-engine は具体型を import せず
   `context-provider.ts` 経由で構造化データだけ読み書きする (切り出し可能な境界)。
-- **議論の起点**: ①Discord 平文 / フォーラム starter を分類器が `start_discussion`
+- **議論の起点**: ①Web チャットの発言を分類器が `start_discussion`
   と判定 → designGap 新規。②headless 自動シード (`autoSeed`: genre / store-trend を
   巡回、`maxConcurrent` 未満の時だけ新規)。③外部クロール由来。
 - **進行**: pro / con / opinion ペルソナが輪番 (debate-rules、cooldown をずらして
   順番に)、人間発言が来れば最優先で応答 (`respond-to-human` / `human-*`)。
-- **収束**: facilitator が止揚・収束 → gap closed → まとめ転記。
+- **収束**: facilitator が止揚・収束 → gap closed。
 - **匿名性**: 編集者名 / アカウント名を KG・議論ノードに保存しない (匿名 workspace)。
 
 ## 5. クローラーの種類と設計
@@ -114,9 +111,8 @@ LLM が呼ばれるのは **3 か所だけ** (①分類器 / ②ファシリテ�
   Discatier Core の Game / Mechanic / Aesthetic ノードへ。中間形態
   `data/games/<slug>.md` (frontmatter + 自由記述) に永続化 → importer が KG へ append。
   原文転載せず要約のみ。
-- **(B) 外部議論クローラー** (`crawl-channel.ts` + `crawler/EXTERNAL-SOURCES`):
-  「データ学習依頼」チャンネルに貼られた URL を `classifyCrawlUrl` で取得元種別へ
-  分類して取り込む。種別:
+- **(B) 外部議論クローラー** (`crawler/EXTERNAL-SOURCES`):
+  取得元の種別ごとに取り込む。種別:
   - **steam** (`store.steampowered.com` / `steamcommunity.com` の `/app/<id>`)
   - **youtube** (`watch?v=` / `youtu.be/` / `shorts|live|embed`)
   - **reddit** (`/comments/<id>`)
@@ -131,5 +127,4 @@ LLM が呼ばれるのは **3 か所だけ** (①分類器 / ②ファシリテ�
 - 設定は `src/config.ts` の単一 typed config に集約 (default < `discutere.config.json`
   < env)。LLM backend は `llm.backend` (`claude-cli`/`anthropic`/`worker-pool`/`mock`)、
   分類器は独立した `classifier.{backend,model,timeoutMs}`。
-- 起動配線は `src/index.ts`。Discord Gateway は常時 WS 接続 (`discord-hook/gateway.ts`)、
-  認証は Discord 依存 (bot token + admin-id allowlist、Cernere 非使用)。
+- 起動配線は `native/src/main.cpp`。HTTP は loopback に bind する (Cernere 非使用)。

@@ -18,14 +18,12 @@
 
 ## 既存資産との対応
 
-- ゲーム感想チャンネル (現 `discord.gameFeedback`、カテゴリ「ゲーム感想」) の匿名意見収集と
-  目的が一致 → 流用候補。
 - メカニクスは Discatier Core の `mechanics` / `data/games/<slug>.md` に記録。
 - 感情極性付与は感情カスケード (`src/crawler/sentiment/cascade.ts`) を流用。
 
 ## 自動収集モード (① 類似ゲームの自動収集, 2026-06-23)
 
-学習フローは元々「収集済みの匿名意見 (`opinions[]`) を渡す」設計だったため、Web/Discord から
+学習フローは元々「収集済みの匿名意見 (`opinions[]`) を渡す」設計だったため、Web から
 **起動するだけでは収集 0 件**になっていた (収集元が配線されていなかった)。これを解消するため
 `runLearningFlow` に **自動収集モード** (`deps.crawl`) を追加した。
 
@@ -39,7 +37,7 @@
 - 1 ソースの失敗は学習全体を止めない (graceful degrade)。結果に `crawledImported` /
   `crawledBySource` を返す。
 - 配線: Web=`src/flow/web/routes.ts` の `buildLearningCrawl` (UI の learningSource を尊重)、
-  Discord=`src/flow/discord-live.ts` (config 既定の横断ソース)。両者とも `dispatchFlow` の
+  `dispatchFlow` の
   `learningCrawl` で渡す。
 
 ## 仕様書の解析学習 (② 仕様書の解析学習, LLM, 2026-06-23)
@@ -58,9 +56,6 @@
 - 入口 (② インライン):
   - **Web** = `/flow` の「仕様書の解析学習」テキストエリア → `/api/flow/start` の `specText` →
     `routes.ts` の learning ケースで `analyzeSpecMechanics` → `mechanics` で dispatch。
-  - **Discord** = 学習フォーラムの **starter 本文**を仕様書として解析 (スレッドタイトル=議題と
-    別物のときだけ)。`gateway.ts` が starter 本文を `specText` として `startForumFlow` まで運び、
-    `discord-live.ts` の learning ケースで解析 → 完了通知に「仕様書メカニクス N 件」を表示。
 
 ## 仕様書を別途受け取って解析 (③ 別チャネル受信, 2026-06-24)
 
@@ -76,10 +71,6 @@
   → `specText` 欄へ展開 (サーバ送信は ② と同じ `specText`、サーバ改変なし)。
 - **URL / ローカルパス** = `/flow` の入力欄 → `/api/flow/start` の `specUrl` → サーバが
   `resolveSpecText` で取得 (Web は loopback 信頼で **ローカルパス読みを許可**) → `specText` と結合。
-- **Discord 添付ファイル** = 学習フォーラム starter のテキスト系添付。`gateway.ts` が
-  `isTextLikeAttachment` で絞った添付 URL を `specAttachmentUrls` として `startForumFlow` まで運び、
-  `discord-live.ts` が URL 取得 (**ローカルパス読みは不許可** = サーバファイルを読ませない、CLAUDE.md
-  の Discord 認証境界方針) → starter 本文と結合して解析。
 - 取得失敗は学習を止めない (graceful)。①(クロール)/②③(仕様書) は併用可。
 
 > **設計メモ**: 当初 ③ は「Anatomia の解析データ直流し」を想定していたが、「仕様書を別途受け取って
@@ -94,5 +85,4 @@
 
 ## 関連
 
-- [OVERVIEW.md](./OVERVIEW.md) / [discussion.md](./discussion.md) /
-  [../feature/game-feedback.md](../feature/game-feedback.md)
+- [OVERVIEW.md](./OVERVIEW.md) / [discussion.md](./discussion.md)

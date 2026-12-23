@@ -589,12 +589,6 @@ bool is_approval_text(std::string_view text) {
     return !t.empty() && exact.count(t) > 0;
 }
 
-bool is_revert_text(std::string_view text) {
-    static const std::set<std::string> exact{"戻す", "戻して", "もどす", "取り消し", "取消", "undo", "revert", "↶", "↩"};
-    const auto t = normalize_reply_word(text);
-    return !t.empty() && exact.count(t) > 0;
-}
-
 Json to_json(const BlockReviewResult& r) {
     return Json{{"blockId", r.blockId}, {"original", r.original}, {"proposed", r.proposed}, {"rationale", r.rationale}, {"ok", r.ok}};
 }

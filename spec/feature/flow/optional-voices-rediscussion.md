@@ -18,8 +18,6 @@
 - `user-voices/collect.ts` / `runtime.ts`: Di → Steam → YouTube → 既存 Voluptas 感想の照会。取得不能と真の 0 件を混同しない表示。
 - `user-voices/reference-policy.ts`: 議論への参考情報の位置付け。
 - `user-voices/preparation.ts`: 依頼送信・受付照合の境界、永続化、待機選択。
-- `discord-flow-runs.ts`: スレッドと現在の議論 ID の対応。再議論の草案作成はトランザクションで行う。
-- `discord-live.ts`: 声なし開始・受付待ち・受付確認・再議論の回答を処理する。
 - 既存の収集・埋め込み関数や過去データ内の `learning` という内部識別子は、利用者向けの状態として使用しない。
 
 ## Web からのやり直しと再議論 (2026-12-24)
@@ -45,4 +43,4 @@ Vo の停止・接続不能、認証失敗、設定不備を区別して表示�
 - TypeScript 型チェック、差分チェック: 実施。
 - Di 優先、Steam 0 件から YouTube、送達不明の重複抑止、待機選択の永続化、再議論で旧記録を保持する回帰ケースを追加。
 - session によるテスト実行・サービス再起動: 未実施。
-- Voluptas 受付 API と Cernere 権限宣言: 別 PR で追加。稼働環境での受付・実 Discord 体験確認は未実施。
+- Voluptas 受付 API と Cernere 権限宣言: 別 PR で追加。稼働環境での受付は未実施。

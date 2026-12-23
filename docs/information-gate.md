@@ -34,7 +34,7 @@ Di の議論は「収集済みの外部の声 (プレイヤー/視聴者の生�
 ```
 
 - **自動モード固定**: 不足なら自動で学習し、十分になり次第そのまま議論を開始する。人間確認は挟まない
-  (headless 自走前提)。Discord では学習が走ったときだけスレッドに `📊 …` で進捗を通知する。
+  (headless 自走前提)。
 - **degrade**: LLM 障害 / JSON 解析失敗のときは、外部の声の **件数だけ** で粗く密度を見積もる
   fallback に倒し、議論は止めない (`fallbackDensity`: ≥8→rich / ≥3→moderate / それ未満→sparse)。
 - **コスト上限**: 1 議論あたり LLM 評価は最大 `maxLearnIterations + 1` 回、クロールは最大
@@ -46,10 +46,9 @@ Di の議論は「収集済みの外部の声 (プレイヤー/視聴者の生�
 |---|---|
 | `src/flow/information-gate.ts` | ゲート本体 (`evaluateInformationDensity` / `runInformationGate`)。LLMClient を直接呼ぶ。DB に触れないので単体テスト可能。 |
 | `src/flow/information-gate-runner.ts` | 呼び出し側グルー (`gateBeforeFlow`)。config 解決 + Core open/close + `withCostLog` ラップ + 対象フロー判定。 |
-| `src/flow/external-voices.ts` | `makeListExternalVoices` — adapter の `listRelevantExternalVoices` から `listExternalVoices` を組み立てる配線ヘルパ (これまで web/discord 経路で未配線だった T7 follow-up)。 |
+| `src/flow/external-voices.ts` | `makeListExternalVoices` — adapter の `listRelevantExternalVoices` から `listExternalVoices` を組み立てる配線ヘルパ (T7 follow-up)。 |
 | `src/flow/learning-autocrawl.ts` | `collectAndImport` を抽出・公開 (充足ゲート無しで「取得→取込」だけ行う)。`ensureLearningData` はこれを使うよう内部リファクタ (外部契約は不変)。 |
 | `src/flow/web/routes.ts` | `prepareInformationBeforeFlow`: ゲート優先 → 対象外なら旧 autoCrawl にフォールバック。 |
-| `src/flow/discord-live.ts` | `prepareInformationBeforeForumFlow`: 同上 + 学習時のスレッド通知。 |
 | `src/index.ts` | `setFlowWebDeps` / `flowLive` に `listExternalVoices` を配線。 |
 | `src/config.ts` | `flow.informationGating` 設定を追加。 |
 
@@ -70,7 +69,7 @@ LLM が `gaps[].source` を推奨しても、実クロールは config 既定ソ
 ## 観測
 
 - 評価の LLM コールは `llm_call_log` に `location="information-gate"` で記録される (`withCostLog`)。
-- 進捗は `log` (web=`[flow-gate]` / discord=`[forum-gate]`) と Discord スレッド通知 (`📊 …`) に出る。
+- 進捗は `log` (web=`[flow-gate]`) に出る。
 
 ## スコープ外 (follow-up 候補)
 

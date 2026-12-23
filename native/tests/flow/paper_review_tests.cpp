@@ -86,11 +86,10 @@ TEST_CASE("golden: render_paper_review") {
     for (const auto& c : G("render")) CHECK_EQ(render_paper_review(paper_draft_from_json(c["draft"]), info_from(c["info"])), c["md"].get<std::string>());
 }
 
-TEST_CASE("golden: is_approval_text / is_revert_text") {
+TEST_CASE("golden: is_approval_text") {
     for (const auto& c : G("words")) {
         const std::string t = c["text"];
         if (is_approval_text(t) != c["approval"].get<bool>()) throw test::Failure("approval: " + t);
-        if (is_revert_text(t) != c["revert"].get<bool>()) throw test::Failure("revert: " + t);
     }
 }
 

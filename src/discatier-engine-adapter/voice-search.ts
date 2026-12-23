@@ -32,7 +32,7 @@ import {
   rrfFuse,
   type MmrCandidate,
 } from "../core/vectors/hybrid-rank.js";
-import { ensureReactionTables, getOpinionScore } from "../discord-hook/reactions.js";
+import { ensureOpinionScoreTable, getOpinionScore } from "../opinion-scores/store.js";
 import { listExcludedIds } from "../core/noise/exclusions.js";
 import { extractKeyTerms } from "./keyword-terms.js";
 import { buildAliasGroups, expandAliases } from "./game-aliases.js";
@@ -133,7 +133,7 @@ export function searchExternalVoiceRows(
   const keyTerms = buildSearchTerms(core, workspaceId, terms);
 
   // opinion_scores はリアクション系テーブル。boot 前/単体呼び出しでも落ちないよう冪等保証。
-  ensureReactionTables(core.client.raw);
+  ensureOpinionScoreTable(core.client.raw);
   const excluded = listExcludedIds(core.client.raw);
   const rows = fetchCandidates(core, workspaceId, keyTerms).filter((r) => !excluded.has(r.id));
   if (rows.length === 0) return [];

@@ -33,6 +33,23 @@ const sess = (db: Database.Database, id: string, title: string) =>
 const utt = (db: Database.Database, id: string, sid: string) =>
   db.prepare("INSERT INTO utterances (id,workspace_id,session_id,raw_content,posted_at,created_at,updated_at) VALUES (?,?,?,?,0,0,0)").run(id, ws, sid, "x");
 
+// --- discord_message_map の無い KG (Discord 接続の撤去後に作成) でも退避・復元できる ---
+{
+  const fresh = makeKg();
+  fresh.exec("DROP TABLE discord_message_map");
+  sess(fresh, "f1", "website:fresh");
+  utt(fresh, "fu1", "f1");
+  assert.equal(planQuarantine(fresh, ws, "website", "fresh").counts.discord_message_map, 0);
+  const freshDir = fs.mkdtempSync(path.join(os.tmpdir(), "di-quar-fresh-"));
+  const moved = quarantineSource(fresh, ws, "website", "fresh", { archiveDir: freshDir, ingestedPath: path.join(freshDir, "none.sqlite") });
+  assert.equal(moved.counts.utterances, 1);
+  assert.equal((fresh.prepare("SELECT COUNT(*) c FROM sessions").get() as { c: number }).c, 0);
+  restoreQuarantine(fresh, moved.archiveFile, { ingestedPath: path.join(freshDir, "none.sqlite") });
+  assert.equal((fresh.prepare("SELECT COUNT(*) c FROM utterances").get() as { c: number }).c, 1);
+  fresh.close();
+  fs.rmSync(freshDir, { recursive: true, force: true });
+}
+
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "di-quar-"));
 const archiveDir = path.join(tmp, "quarantine");
 const ingestedPath = path.join(tmp, "ingested.sqlite");

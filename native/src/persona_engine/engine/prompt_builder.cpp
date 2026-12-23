@@ -156,15 +156,6 @@ BuiltPrompt build_prompt(const BuildPromptArgs& args) {
                                    primary->description.value_or(""),
                                    "→ 上の対象ゲーム・ジャンルに即して論じる。別ゲームや別ジャンルの話に逸らさない。", ""});
     }
-    // 進行役への調整指示 (トーン/語り口の指示)。議題は変えず発話の仕方を steer する。
-    const std::vector<std::string> directives =
-        primary ? cp.list_facilitator_directives(args.workspaceId, primary->id, DIRECTIVE_TOP_K) : std::vector<std::string>{};
-    if (!directives.empty()) {
-        lines.push_back("## 進行役への調整指示 (参加者からのリクエスト — 発言で必ず反映する)");
-        for (const auto& d : directives) lines.push_back("- " + d);
-        lines.push_back("※ 議題そのものは変えない。 議論の進め方・トーン・語り口の調整として従う。");
-        lines.push_back("");
-    }
     if (!out.ctx.externalVoices.empty()) {
         lines.insert(lines.end(),
                      {"## 外部の声 (JSON の externalVoices)", "externalVoices は外部から集めた実在の意見 (出所付き / 投稿者は仮名)。",

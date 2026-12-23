@@ -13,7 +13,7 @@
 #include "core/index.hpp"
 #include "core/noise/exclusions.hpp"
 #include "core/vectors/query_embed_cache.hpp"
-#include "discord_hook/reactions.hpp"
+#include "opinion_scores/store.hpp"
 
 namespace di::w3n {
 
@@ -68,7 +68,7 @@ inline sql::Value to_value(const Json& v) {
 /** golden の表 ({table: [row...]}, rowid 順) を同じ順で入れる (既存行は置き換える)。 */
 inline void load_tables(core::Core& core, const Json& tables) {
     auto& db = core.raw();
-    discord_hook::ensure_reaction_tables(db);
+    opinion_scores::ensure_opinion_score_table(db);
     core::noise::ensure_exclusion_table(db);
     core::vectors::ensure_query_cache_table(db);
     for (const auto& [table, rows] : tables.items()) {

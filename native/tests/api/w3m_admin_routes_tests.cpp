@@ -26,7 +26,7 @@ TEST_CASE("認可: 非 loopback の匿名・role≠admin は 403、userId 無し
     }
 }
 
-TEST_CASE("late-binding: engine / facilitator / sweeper 未注入は 503、status は未接続を返す") {
+TEST_CASE("late-binding: engine / facilitator 未注入は 503、status は未接続を返す") {
     Env env;
     const auto r = app();
     for (const auto& path : {"/api/admin/rules/enabled", "/api/admin/session/reset"}) {
@@ -39,9 +39,6 @@ TEST_CASE("late-binding: engine / facilitator / sweeper 未注入は 503、statu
     auto res = call(r, "POST", "/api/admin/sessions/s/converge");
     CHECK_EQ(res.status, 503);
     CHECK_EQ(body_json(res)["error"], Json("facilitator not initialized"));
-    res = call(r, "POST", "/api/admin/seed-sweep", "{}");
-    CHECK_EQ(res.status, 503);
-    CHECK_EQ(body_json(res)["error"], Json("gateway not initialized"));
     res = call(r, "GET", "/api/admin/status");
     CHECK_EQ(res.status, 200);
     CHECK_EQ(res.body, std::string(R"({"persona_engine_attached":false,"rules_runtime_enabled":true,"persona_count":0,"rule_count":0,"recent_rule_logs":[]})"));

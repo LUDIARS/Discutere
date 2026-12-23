@@ -65,14 +65,12 @@ jobs:
           npm run test:phase4
           npm run test:kg-sync
           npm run test:conclusion-cache
-      - name: Tests (crawler / visualize / persona / discord-hook / flow)
+      - name: Tests (crawler / visualize / persona / flow)
         run: |
           npm run test:crawler
           npm run test:comment-history
           npm run test:visualize
           npm run test:persona-engine
-          npm run test:discord-hook
-          npm run test:mechanics-check
           npm run test:level-check
           npm run test:creator-insight
           npm run test:backup

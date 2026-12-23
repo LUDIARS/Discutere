@@ -1,6 +1,6 @@
 #pragma once
-// 議論終了時に Discord へ送る「議論内容のまとめ」の本文 (テーマ・規模・立場別の発言数・採択された意見・結論)。
-// Discord の 1 メッセージ (2000 字) に収まるよう kDigestMaxLength (UTF-16 単位) 以内に切る。
+// 保存用の「議論内容のまとめ」の本文 (テーマ・規模・立場別の発言数・採択された意見・結論)。
+// チャットの 1 メッセージに収まるよう kDigestMaxLength (UTF-16 単位) 以内に切る。
 #include <cstddef>
 #include <string>
 

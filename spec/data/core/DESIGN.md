@@ -2,8 +2,8 @@
 
 > 実装: `src/core/` (`createCore(path?, eventsPath?)` → `src/core/index.ts`)
 
-「遊びの議論プラットフォーム (Discatier)」の心臓部。Discord 等の入口
-(`discord-hook` / `persona-engine` / `facilitator`) から独立した、
+「遊びの議論プラットフォーム (Discatier)」の心臓部。Web 等の入口
+(`persona-engine` / `facilitator`) から独立した、
 **イベントソーシング + グラフ DB による議論知識基盤**。発話を取り込み、
 設計上の論点 (designGap) を見つけ、仮説 (hypothesis) を立て、検証・統合する。
 
@@ -29,7 +29,7 @@ createCore()
 | ノード | 役割 |
 |---|---|
 | `person` | 参加者 (匿名 workspace、個人特定情報は保存しない) |
-| `session` | 議論セッション (`title='discussion-of-gap:<gapId>'`、`scene` で Discord 紐付け) |
+| `session` | 議論セッション (`title='discussion-of-gap:<gapId>'`、`scene` で入口に紐付け) |
 | `utterance` | 発話 (raw / normalized、`respondsTo` で返信関係) |
 | `reaction` | リアクション (👀 等、意見スコアの素) |
 | `game` / `mechanic` / `aesthetic` / `affect` / `playContext` | 遊びの知識グラフ (KG) の構成要素 |
@@ -99,4 +99,4 @@ draft ──submit──▶ proposed ──validate_theory──▶ under_theory
 
 - 議論の自走 (停滞打開・収束) → `spec/feature/facilitator/DESIGN.md`
 - persona の返信ループ → `spec/feature/persona-engine/DESIGN.md`
-- Discord 入口・認証境界 → `CLAUDE.md` (認証モデル)
+- 認証境界 → `CLAUDE.md` (認証モデル)

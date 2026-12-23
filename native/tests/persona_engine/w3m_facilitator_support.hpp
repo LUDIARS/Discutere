@@ -2,7 +2,7 @@
 // w3m_facilitator_tests.cpp を Praesidium の静的解析 (1 単位 60 秒) に収まるよう分けた各パートが共有する準備。
 // w3-M: facilitator.ts / consensus-scorer.ts の移植の検証。
 // tests/persona-engine/facilitator.test.ts の観点 (evaluate・tickOnce の拡張/止揚収束・収束で session を閉じる) +
-// converge_now・onConverged・調整指示の注入・人間意見の下駄・定期実行・合意スコアラー (採点・👍・境界)。
+// converge_now・onConverged・人間意見の下駄・定期実行・合意スコアラー (採点・境界)。
 #include "check.hpp"
 
 #include <atomic>
@@ -17,8 +17,7 @@
 #include "core/index.hpp"
 #include "core/noise/exclusions.hpp"
 #include "core/test_util.hpp"
-#include "discord_hook/facilitator_directives.hpp"
-#include "discord_hook/reactions.hpp"
+#include "opinion_scores/store.hpp"
 #include "persona_engine/facilitator/index.hpp"
 #include "persona_engine/facilitator/js_value.hpp"
 #include "persona_engine/index.hpp"

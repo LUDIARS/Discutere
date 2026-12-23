@@ -28,14 +28,8 @@ struct PaperReviewIntent {
 /** 種類ごとの表示名 (スレッド通知に使う)。未知は空。 */
 std::string paper_review_intent_label(const PaperReviewIntentKind& kind);
 
-/** 指示になっていない返信か (相づち・否定・1 文字以下・記号や絵文字だけ)。 */
-bool is_non_instruction_reply(std::string_view raw);
-
 /** 返信本文を 3 種類の指示に振り分ける。両方のキーワードがあれば外部の声を優先する。 */
 PaperReviewIntent classify_paper_review_intent(std::string_view raw);
-
-/** JS の /[\p{L}\p{N}]/u に当たる文字か (Node から生成した範囲表)。 */
-bool is_letter_or_number(std::uint32_t cp);
 
 Json to_json(const PaperReviewIntent& intent);
 

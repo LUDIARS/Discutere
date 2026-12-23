@@ -10,7 +10,7 @@ persona-engine の発話生成は従来 `ClaudeCliClient`（`claude -p` を per-
 - `claude -p` は近く従量課金化する（コスト問題）。
 - Windows で git-bash パス未設定だと `claude cli exit 1` で全失敗していた（2026-06-06 時点の実障害）。
 
-**狙い**: 発話生成を **サブスク契約の Lictor ラップ済みセッション**（= 対話 Claude Code / Codex）に載せ替え、従量 API を使わない。各ペルソナを「常駐ワーカー」として 1 セッションずつ立てておき、議論エンジンが「次に喋るペルソナ」を選んでターンを注入、ワーカーがフォーラムへ発言を返す。
+**狙い**: 発話生成を **サブスク契約の Lictor ラップ済みセッション**（= 対話 Claude Code / Codex）に載せ替え、従量 API を使わない。各ペルソナを「常駐ワーカー」として 1 セッションずつ立てておき、議論エンジンが「次に喋るペルソナ」を選んでターンを注入、ワーカーが発言を返す。
 
 実証: 2026-06-06 にスパイクで `lictor claude --model claude-opus-4-8` ＋ delegation auto-inject により Opus セッションが否定派として発言を生成しファイルへ書き戻すところまで端から端まで確認済み。
 
@@ -26,7 +26,7 @@ persona-engine の発話生成は従来 `ClaudeCliClient`（`claude -p` を per-
      │                 │     └─ await callback(reqId) → text          └─ health / respawn      │
      │ handleAction    │                    ▲                              │ POST /v1/keys      │
      ▼ postUtterance   │   POST /api/worker/utterance {reqId,text} ───┘     ▼                   │
- discatier-adapter ────┼──▶ onPostedUtterance → discord-hook/discussion-bridge → Di forum       │
+ discatier-adapter ────┼──▶ core に保存 (画面はポーリングで表示)                                │
                        └──────────────────────────────────────────────────────────────────────┘
                                               ▲ POST /register {workerId, lictorPort}
                                               │ POST /utterance {reqId, text}
@@ -39,7 +39,7 @@ persona-engine の発話生成は従来 `ClaudeCliClient`（`claude -p` を per-
 
 要点:
 - **Concordia 不使用**（`LICTOR_DISABLE_CONCORDIA=1`）。結果として **Concordia の Discord にワーカー用チャンネルが作られない**（ユーザ要件）。権限フックも付かないのでワーカーの `curl` callback が待ち無しで通る。
-- 発話は Discutere 自前の `discord-hook/discussion-bridge`（Di の bot token）で forum に出る。Concordia の Discord routing は一切経由しない。
+- 発話は core に保存する。Discutere から Discord へは投稿しない。
 - 戻り経路は **Discutere 自前 HTTP endpoint へのコールバック**（reqId 相関）。
 
 ## 3. ペルソナ（固定8キャスト）

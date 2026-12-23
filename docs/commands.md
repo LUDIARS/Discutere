@@ -48,4 +48,4 @@ Confirm the destination before running these commands.
 | `npm run histrio:register-templates` | Register Histrio templates. |
 | `npm run backup` | Back up data to the configured S3 bucket. |
 
-[Backup recovery](spec-fragments.md#restore-a-backup) · [Optional Discord commands](discord.md)
+[Backup recovery](spec-fragments.md#restore-a-backup)

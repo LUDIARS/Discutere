@@ -1,9 +1,9 @@
 #pragma once
-// 軽量 Web チャット UI — Discord を介さず議論に参加する経路 (src/api/web-chat-routes.ts の移植)。
+// 軽量 Web チャット UI — ブラウザから議論に参加する経路 (src/api/web-chat-routes.ts の移植)。
 //
-// Di の議論は Discord Gateway / フォーラムが正路だが、ここでは同じ議論エンジン
+// 議論エンジン
 // (分類器 → designGap → persona-engine → facilitator) を `scene=web:<roomId>` という
-// トランスポートでそのまま再利用する。出力は外部投稿せず、core に永続した発話をブラウザがポーリングで取得する。
+// トランスポートで使う。出力は外部投稿せず、core に永続した発話をブラウザがポーリングで取得する。
 //
 //   GET  /chat                         チャット UI (native/web/api/chat.html、loopback 前提)
 //   GET  /api/chat/sessions            チャット議論一覧 (?state= &limit= &offset=)
@@ -17,14 +17,14 @@
 #include <string>
 
 #include "api/consensus_routes.hpp"
-#include "discord_hook/auto_discussion.hpp"
+#include "auto_discussion/starter.hpp"
 #include "infra/http.hpp"
 #include "web_chat/transcript.hpp"
 
 namespace di::api {
 
 /** 平文投稿から議題を自動検出して persona-engine の議論開始へつなぐ (gateway と同じ starter を注入)。 */
-using ClassifyInboundMessage = std::function<discord_hook::StarterResult(const discord_hook::DiscordAutoDiscussionInput&)>;
+using ClassifyInboundMessage = std::function<auto_discussion::StarterResult(const auto_discussion::AutoDiscussionInput&)>;
 
 struct WebChatDeps {
     std::string workspaceId = "knowledge";

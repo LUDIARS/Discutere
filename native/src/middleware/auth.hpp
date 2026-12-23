@@ -1,7 +1,7 @@
 #pragma once
-// 認証ミドルウェア (src/middleware/auth.ts の移植。Discord-only / Cernere 非依存)。
+// 認証ミドルウェア (src/middleware/auth.ts の移植。Cernere 非依存)。
 //
-// 実際の認可境界は Discord Gateway (bot token 認証 + admin-id allowlist)。HTTP 側の admin REST は
+// 実際の境界は loopback bind。HTTP 側の admin REST は
 // この薄い middleware が X-User-Id / X-User-Role ヘッダーだけを読む過渡的な介入経路。
 // ヘッダーを信頼するので HTTP admin REST を公開ネットワークに晒さないこと (loopback / VPN に閉じる)。
 //

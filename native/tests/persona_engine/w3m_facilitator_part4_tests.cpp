@@ -30,15 +30,13 @@ TEST_CASE("parse_verdicts: 配列の切り出し・i は整数のみ・score は
     CHECK(!ps::parse_verdicts(str::repeat("[", 10'000) + str::repeat("]", 10'000)).has_value());
 }
 
-TEST_CASE("score_once: 未採点の意見 (persona/人間) を最大 8 件採点し、同意は opinion_scores に加点・👍 を付ける") {
+TEST_CASE("score_once: 未採点の意見 (persona/人間) を最大 8 件採点し、同意は opinion_scores に加点する") {
     World w;
     std::vector<std::string> speakers{"persona:facilitator", "ext:yt-1", "persona:a", "user-1"};
     for (int i = 0; i < 8; ++i) speakers.push_back("persona:p" + std::to_string(i));
     const auto c = w.discussion("合意テスト", speakers, "discord:1/90");
     w.say(c.sessionId, "persona:a", "【収束】\nまとめ");
-    discord_hook::ensure_reaction_tables(w.core->raw());
-    // utterance 2 (persona:a) は Discord に投稿済み
-    discord_hook::record_posted_message(w.core->raw(), {"m-1", c.utteranceIds[2], "utterance", std::string("ch-1"), std::nullopt});
+    opinion_scores::ensure_opinion_score_table(w.core->raw());
     std::vector<std::string> prompts;
     MockResponder respond = [&](const LLMInvokeArgs& a) -> Variant {
         prompts.push_back(a.prompt);
@@ -46,16 +44,11 @@ TEST_CASE("score_once: 未採点の意見 (persona/人間) を最大 8 件採点
         return std::string(R"([{"i":0,"agree":true,"score":4.5},{"i":1,"agree":false,"score":3},{"i":2,"agree":true,"score":9},{"i":99,"agree":true,"score":5},{"i":-1,"agree":true,"score":5}])");
     };
     auto llm = std::make_shared<MockLLMClient>(std::vector<MockResponder>{respond, respond});
-    std::vector<ps::ConsensusReactInput> reacts;
     ps::ConsensusScorerDeps deps;
     deps.core = w.core;
     deps.llm = llm;
     deps.intervalMs = 1000;
     deps.logger = w.logger;
-    deps.react = [&](const ps::ConsensusReactInput& r) {
-        reacts.push_back(r);
-        throw std::runtime_error("discord down");  // 失敗しても採点は続ける
-    };
     auto scorer = ps::create_consensus_scorer(deps);
     scorer->score_once();
 
@@ -69,14 +62,9 @@ TEST_CASE("score_once: 未採点の意見 (persona/人間) を最大 8 件採点
     CHECK_EQ(scores.size(), std::size_t(3));
     CHECK_EQ(w.core->raw().get("SELECT score FROM consensus_scores WHERE utterance_id = ?", {c.utteranceIds[2]})->i64("score"), 5);  // round(4.5)
     CHECK_EQ(w.core->raw().get("SELECT agree FROM consensus_scores WHERE utterance_id = ?", {c.utteranceIds[3]})->i64("agree"), 0);
-    CHECK_EQ(discord_hook::get_opinion_score(w.core->raw(), c.utteranceIds[2]), 5);
-    CHECK_EQ(discord_hook::get_opinion_score(w.core->raw(), c.utteranceIds[3]), 0);  // 不同意は加点しない
-    CHECK_EQ(discord_hook::get_opinion_score(w.core->raw(), c.utteranceIds[4]), 5);  // 9 → 5 にクランプ
-    CHECK_EQ(reacts.size(), std::size_t(1));  // mapping があるのは 1 件だけ
-    CHECK_EQ(reacts[0].messageId, std::string("m-1"));
-    CHECK_EQ(reacts[0].channelId, std::string("ch-1"));
-    CHECK_EQ(reacts[0].emoji, std::string("👍"));
-    CHECK(w.logger->has("consensus scorer react failed"));
+    CHECK_EQ(opinion_scores::get_opinion_score(w.core->raw(), c.utteranceIds[2]), 5);
+    CHECK_EQ(opinion_scores::get_opinion_score(w.core->raw(), c.utteranceIds[3]), 0);  // 不同意は加点しない
+    CHECK_EQ(opinion_scores::get_opinion_score(w.core->raw(), c.utteranceIds[4]), 5);  // 9 → 5 にクランプ
 
     // 2 回目は採点済みを除いた残り
     scorer->score_once();

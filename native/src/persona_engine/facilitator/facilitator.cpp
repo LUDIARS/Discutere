@@ -11,8 +11,7 @@
 #include "base/strings.hpp"
 #include "base/time.hpp"
 #include "core/noise/exclusions.hpp"
-#include "discord_hook/facilitator_directives.hpp"
-#include "discord_hook/reactions.hpp"
+#include "opinion_scores/store.hpp"
 #include "persona_engine/facilitator/js_value.hpp"
 #include "persona_engine/index.hpp"
 #include "playtest/proposal_outbox.hpp"
@@ -80,8 +79,8 @@ Facilitator::Facilitator(FacilitatorDeps deps) : deps_(std::move(deps)) {
     default_tuning_.aufhebungTarget = deps_.options.aufhebungTarget.value_or(3);
     default_tuning_.convergePolicy = "default";
 
-    // スコア参照のため reaction テーブルを冪等確保 + 止揚ストックテーブル。
-    discord_hook::ensure_reaction_tables(raw());
+    // スコア参照のため opinion_scores を冪等確保 + 止揚ストックテーブル。
+    opinion_scores::ensure_opinion_score_table(raw());
     raw().exec(R"(CREATE TABLE IF NOT EXISTS aufhebung_stock (
        id TEXT PRIMARY KEY,
        gap_id TEXT NOT NULL,
@@ -90,8 +89,6 @@ Facilitator::Facilitator(FacilitatorDeps deps) : deps_(std::move(deps)) {
      ))");
     // ノイズ除外サイドカー表を冪等確保 (まとめ生成時に除外発話を弾くため)。
     core::noise::ensure_exclusion_table(raw());
-    // 進行役への調整指示サイドカー表を冪等確保 (gapTopic で読み、expand/converge に効かせる)。
-    discord_hook::ensure_facilitator_directive_table(raw());
 
     // 進行役 persona を登録 (収束のまとめ発言者)
     deps_.personas->insert_or_ignore(FACILITATOR_PERSONA());
@@ -177,11 +174,7 @@ std::string Facilitator::speaker_label(const std::optional<std::string>& speaker
 
 std::string Facilitator::gap_topic(const std::string& gap_id) {
     const auto g = raw().get("SELECT title, description FROM design_gaps WHERE id = ?", {gap_id});
-    const std::string base = g ? str::trim(g->str("title") + "\n" + g->str("description")) : std::string("(不明な議題)");
-    // 参加者からの進行調整指示があれば topic 末尾に注入し、expand/converge/止揚判定の全 prompt に効かせる。
-    const auto directives = discord_hook::list_facilitator_directives(raw(), deps_.workspaceId, gap_id);
-    const auto block = discord_hook::format_directives_block(directives);
-    return block.empty() ? base : base + "\n\n" + block;
+    return g ? str::trim(g->str("title") + "\n" + g->str("description")) : std::string("(不明な議題)");
 }
 
 std::vector<std::string> Facilitator::existing_persona_names(const std::string& session_id) {
@@ -222,7 +215,7 @@ std::vector<std::string> Facilitator::top_opinions(const std::string& session_id
         const auto sp = u.opt_str("speaker_id");
         const bool human = is_human_speaker(sp);
         if (!(sp && str::starts_with(*sp, "persona:")) && !human) continue;
-        const std::int64_t score = discord_hook::get_opinion_score(raw(), u.str("id")) + (human ? HUMAN_OPINION_BASE : 0);
+        const std::int64_t score = opinion_scores::get_opinion_score(raw(), u.str("id")) + (human ? HUMAN_OPINION_BASE : 0);
         if (score <= 0) continue;
         scored.push_back({sp, u.str("raw_content"), human, score});
     }

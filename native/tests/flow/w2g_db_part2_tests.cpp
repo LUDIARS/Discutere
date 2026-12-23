@@ -3,21 +3,19 @@
 
 using namespace w2g_db_support;
 
-TEST_CASE("discord_flow_runs: 再議論の草案は 1 つ・以前の行は残る") {
+TEST_CASE("rediscussion: 再議論の草案は 1 つ・以前の行は残る") {
     w2g::TempFlowDb tmp;
-    CHECK_EQ(forum_session_id("th1"), std::string("th1"));
-    CHECK(!open_rediscussion("th1").has_value());
+    CHECK(!open_rediscussion_draft("th1").has_value());
     persist_paper(new_paper("th1", "議題", std::string("# 議題\nX\n\n# 議論の経過\n古い")));
-    const auto s = open_rediscussion("th1");
+    const auto s = open_rediscussion_draft("th1");
     CHECK(s.has_value());
     CHECK(str::starts_with(*s, "rediscussion-"));
-    CHECK_EQ(forum_session_id("th1"), *s);
-    CHECK_EQ(open_rediscussion("th1"), s);
+    CHECK_EQ(open_rediscussion_draft("th1"), s);
     CHECK_EQ(get_draft_paper(*s)->bodyMd, std::string("# 議題\nX"));
     CHECK_EQ(latest_revision(*s)->origin, std::string("initial"));
     CHECK(get_paper_snapshot("th1").has_value());
     persist_paper(new_paper("th2", "壁打ち"), "sparring");
-    CHECK(!open_rediscussion("th2").has_value());
+    CHECK(!open_rediscussion_draft("th2").has_value());
 }
 
 TEST_CASE("dialectic store: 4 表の CRUD と読み出しの正規化") {

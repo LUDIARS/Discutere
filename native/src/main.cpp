@@ -3,15 +3,14 @@
 // index.ts と同じ順序・同じ条件でサーバを組み立てる:
 //   DB 初期化 → console capture → Vestigium → config → startup guard → Router (CORS / health / 各ルートの mount)
 //   → kg-sync scheduler → LLM と persona engine / facilitator / consensus scorer / auto seed → economy → web-chat
-//   → flow routes / spec extract → external discussion → backup scheduler → cost relay → Discord Gateway → Slack → listen。
+//   → flow routes / spec extract → external discussion → backup scheduler → cost relay → Slack → listen。
 // ルートの mount 順は Hono の登録順と同じ (userContext の `/api/*` の位置が意味を持つ)。
 //
 // TS との差 (native/docs/port-notes/w6-main.md):
 //   - AnthropicSdkClient (API キー / OAuth で api.anthropic.com を直接呼ぶ経路) は持たない。TS が AnthropicSdkClient を
 //     作っていた条件 (backend が worker-pool / local / claude-cli 以外で anthropicApiKey あり) では warn して
 //     ClaudeCliClient (claude -p) にする。worker-pool 時の flow LLM の鎖からも SDK を外す (worker-pool → claude -p)。
-//   - Discord Gateway の起動は専用スレッドで行い、HTTP の listen を待たせない (TS の startDiscordGateway は Promise)。
-//   - 終了 (SIGINT / SIGTERM) は TS の worker pool / kg sync / slack / vestigium に加え、HTTP・Gateway・各タイマー・executor を止める。
+//   - 終了 (SIGINT / SIGTERM) は TS の worker pool / kg sync / slack / vestigium に加え、HTTP・各タイマー・executor を止める。
 #include <atomic>
 #include <chrono>
 #include <csignal>
@@ -52,6 +51,7 @@
 #include "api/web_chat_routes.hpp"
 #include "api/worker.hpp"
 #include "api/worker_pool_control.hpp"
+#include "auto_discussion/starter.hpp"
 #include "backup/runner.hpp"
 #include "base/env.hpp"
 #include "base/executor.hpp"
@@ -69,17 +69,11 @@
 #include "db/connection.hpp"
 #include "discatier_engine_adapter/event_bridge.hpp"
 #include "discatier_engine_adapter/index.hpp"
-#include "discord_hook/auto_discussion.hpp"
-#include "discord_hook/discussion_bridge.hpp"
-#include "discord_hook/gateway.hpp"
-#include "discord_hook/reactions.hpp"
 #include "discussion_seed/scheduler.hpp"
 #include "external_discussion/service.hpp"
 #include "external_discussion/store.hpp"
-#include "feedback/store.hpp"
 #include "flow/cost_relay.hpp"
 #include "flow/db/connection.hpp"
-#include "flow/entry_discord.hpp"
 #include "flow/external_voices.hpp"
 #include "flow/learning_autocrawl.hpp"
 #include "flow/llm_fallback.hpp"
@@ -96,6 +90,7 @@
 #include "middleware/auth.hpp"
 #include "middleware/requester_policy.hpp"
 #include "observability/console_capture.hpp"
+#include "opinion_scores/store.hpp"
 #include "opinion_survey/routes.hpp"
 #include "persona_engine/facilitator/facilitator.hpp"
 #include "persona_engine/index.hpp"
@@ -205,16 +200,6 @@ std::unique_ptr<core::Core> open_active_kg(const config::DiscutereConfig& config
 volatile std::sig_atomic_t g_signal = 0;
 extern "C" void on_signal(int sig) { g_signal = sig; }
 
-/** gateway 起動後に結線するもの (TS の module-level let を mutex で守る)。 */
-struct GatewaySlot {
-    std::mutex mu;
-    std::shared_ptr<discord_hook::DiscordGateway> gateway;
-    bool forum_finalizer = false;  // discord.forum.enabled のときだけ収束 finalizer を結ぶ
-    std::shared_ptr<discord_hook::DiscordGateway> get() {
-        std::lock_guard lock(mu);
-        return gateway;
-    }
-};
 
 /** persona-engine の IIFE が返すもの。 */
 struct PersonaLifecycle {
@@ -256,14 +241,8 @@ int run_server() {
               (config.llm.claudeCliIsolate
                    ? " (cwd=" + (config.llm.claudeCliHome.empty() ? persona_engine::default_claude_cli_home() : config.llm.claudeCliHome) + ")"
                    : std::string()));
-    // production 起動の前提 (botToken 必須等) を fail-fast 検証する (dev/test は no-op)。
-    try {
-        assert_startup_health(config);
-    } catch (const StartupHealthError& e) {
-        log::error(std::string("[discutere] startup guard: ") + e.what());
-        vestigium->shutdown();
-        return 1;
-    }
+    // production での運用ミスを警告する (dev/test は no-op)。
+    assert_startup_health(config);
     auto app = std::make_shared<http::Router>();
 
     const std::string frontend_url = config.server.frontendUrl;
@@ -275,14 +254,14 @@ int run_server() {
 
     // ─── トップページ (各 Web UI への入口、 認証不要・loopback) ──────────
     app->mount("/", api::top_page_routes());
-    // 使い方ガイド (Discord フォーラム / チャンネルの使い方とルール)。実 config を注入。
-    app->mount("/", api::create_guide_routes(config.discord));
+    // 使い方ガイド 。
+    app->mount("/", api::guide_routes());
     app->mount("/", api::learning_view_routes());
     // 常駐ワーカー callback (内部用)。userContext より前に mount するが、worker 側で loopback ガード (非 loopback は 403)。
     app->mount("/internal", api::worker_routes());
 
     // ─── 認証ミドルウェア (X-User-Id / X-User-Role ヘッダーを context に載せる) ──
-    // Cernere / 独自 JWT 認証層は Discord-only pivot で撤去。実認可は Discord Gateway (bot token + admin-id allowlist) 側。
+    // Cernere / 独自 JWT 認証層は 撤去済み。HTTP は loopback 信頼、Slack は受信側の allowlist で絞る。
     app->use("/api/*", middleware::user_context());
 
     // GLAB には Di が取得済みの Steam レビューをゲーム別に集約した結果だけを渡す。
@@ -318,7 +297,7 @@ int run_server() {
     const bool is_worker_pool = config.llm.backend == "worker-pool";
     const std::optional<std::string> git_bash = config.workerPool.gitBashPath ? config.workerPool.gitBashPath : config.llm.gitBashPath;
 
-    // 分類器 (classifyDiscordMessage) 専用 LLM client を config.classifier に従って構築する。
+    // 分類器 (auto_discussion) 専用 LLM client を config.classifier に従って構築する。
     auto build_classifier_llm = [&]() -> LLMClientPtr {
         const auto& c = config.classifier;
         if (c.backend == "off") {
@@ -357,8 +336,6 @@ int run_server() {
         return std::make_shared<persona_engine::ClaudeCliClient>(o);
     };
 
-    // フォーラム集約の収束 finalizer / 合意スコアラーの 👍 は gateway 起動後に結線する (late-bound)。
-    auto gateway_slot = std::make_shared<GatewaySlot>();
 
     // runtime 設定ストア (収束トリガー / 役割プロンプト / debate instructions の override を SQLite 永続)。
     std::shared_ptr<runtime_settings::RuntimeSettingsStore> runtime_settings;
@@ -485,9 +462,9 @@ int run_server() {
             const std::string workspace_id = config.workspace;
             pl.peDb = sql::Database::open(pe_db_path);
             pl.core = std::shared_ptr<core::Core>(open_active_kg(config));
-            discord_hook::ensure_reaction_tables(pl.core->raw());
+            opinion_scores::ensure_opinion_score_table(pl.core->raw());
             auto relay_personas = std::make_shared<persona_engine::db::PersonasRepo>(pl.peDb);
-            // persona の人間名を解決する。全 persona (進行役 facilitator 含む) を webhook で人間名として投稿する。
+            // persona の人間名を解決する (進行役 facilitator を含む)。
             auto resolve_speaker = [relay_personas](const std::string& by_persona_id) {
                 std::string name = by_persona_id;
                 try {
@@ -496,62 +473,10 @@ int run_server() {
                 }
                 return name;
             };
-            std::weak_ptr<core::Core> weak_core = pl.core;
             discatier_engine_adapter::DiscatierAdapterOptions ao;
-            // PR-I: AI 発話 / hypothesis を Discord channel に post (投稿は背景で。議論のスレッドを塞がない)。
-            ao.onPostedUtterance = [resolve_speaker, weak_core](const discatier_engine_adapter::PostedUtterance& input) {
-                const std::string name = resolve_speaker(input.byPersonaId);
-                // ログにも人間名を反映 (誰が何を言ったか追える)。
-                log::info("  [議論] " + name + ": " + str::js_slice(str::collapse_whitespace(input.text), 0, 80));
-                bool queued = background_executor().submit([name, input, weak_core] {
-                    auto core = weak_core.lock();
-                    if (!core) return;
-                    discord_hook::DiscussionPostArgs a;
-                    a.core = core.get();
-                    a.workspaceId = input.workspaceId;
-                    a.sessionId = input.sessionId;
-                    a.kind = "utterance";
-                    a.speakerLabel = name;
-                    a.viaWebhook = true;
-                    a.text = input.text;
-                    auto r = discord_hook::post_discussion_to_discord(a);
-                    if (!r.ok && !r.skipped) {
-                        log::warn("  persona-engine: discord utterance post skipped (" + name + "): " + r.reason.value_or(""));
-                    } else if (r.messageId) {
-                        discord_hook::record_posted_message(core->raw(), {*r.messageId, input.utteranceId, "utterance", r.channelId, std::nullopt});
-                    }
-                });
-                if (!queued) log::warn("  persona-engine: discord utterance post skipped (" + name + "): queue full");
-            };
-            ao.onPostedHypothesis = [resolve_speaker, weak_core, workspace_id](const discatier_engine_adapter::PostedHypothesis& input) {
-                bool queued = background_executor().submit([resolve_speaker, weak_core, workspace_id, input] {
-                    auto core = weak_core.lock();
-                    if (!core) return;
-                    // hypothesis は対応する gap session の scene が discord 由来でない場合スキップ。
-                    auto row = core->raw().get(
-                        "SELECT id, scene FROM sessions WHERE workspace_id = ? AND title = ? ORDER BY started_at DESC LIMIT 1",
-                        {workspace_id, "discussion-of-gap:" + input.designGapId.value_or("_none")});
-                    if (!row) return;
-                    const std::string session_id = row->str("id");
-                    const auto scene = row->opt_str("scene");
-                    if (!scene || !str::starts_with(*scene, "discord:")) return;
-                    const std::string name = resolve_speaker(input.byPersonaId);
-                    discord_hook::DiscussionPostArgs a;
-                    a.core = core.get();
-                    a.workspaceId = input.workspaceId;
-                    a.sessionId = session_id;
-                    a.kind = "hypothesis";
-                    a.speakerLabel = name;
-                    a.viaWebhook = true;
-                    a.text = input.statement;
-                    auto r = discord_hook::post_discussion_to_discord(a);
-                    if (!r.ok) {
-                        log::warn("  persona-engine: discord hypothesis post skipped: " + r.reason.value_or(""));
-                    } else if (r.messageId) {
-                        discord_hook::record_posted_message(core->raw(), {*r.messageId, input.hypothesisId, "hypothesis", r.channelId, std::nullopt});
-                    }
-                });
-                if (!queued) log::warn("  persona-engine: discord hypothesis post skipped: queue full");
+            ao.onPostedUtterance = [resolve_speaker](const discatier_engine_adapter::PostedUtterance& input) {
+                // ログに人間名を反映 (誰が何を言ったか追える)。
+                log::info("  [議論] " + resolve_speaker(input.byPersonaId) + ": " + str::js_slice(str::collapse_whitespace(input.text), 0, 80));
             };
             pl.adapter = discatier_engine_adapter::create_discatier_context_provider(*pl.core, std::move(ao));
             // 参加 persona の id 集合 (excludeProviders 適用後)。除外された persona を target にする rule は seed しない。
@@ -629,28 +554,6 @@ int run_server() {
                 // 収束トリガーは tick ごとに runtime-settings から読む (チューニング UI の変更を再起動なしで反映)。
                 auto rs = runtime_settings;
                 fd.tuning = [rs] { return rs->get_facilitator_tuning(); };
-                // 収束したらフォーラムポストを締める (gateway 起動後に結線される)。
-                fd.onConverged = [gateway_slot](const persona_engine::facilitator::FacilitatorConvergedEvent& e) {
-                    std::shared_ptr<discord_hook::DiscordGateway> gw;
-                    {
-                        std::lock_guard lock(gateway_slot->mu);
-                        if (!gateway_slot->forum_finalizer) return;
-                        gw = gateway_slot->gateway;
-                    }
-                    if (!gw) return;
-                    auto scene = e.scene;
-                    auto summary = e.summary;
-                    auto title = e.title;
-                    bool queued = background_executor().submit([gw, scene, summary, title] {
-                        try {
-                            auto r = gw->finalize_forum_post(scene, summary, title);
-                            if (r.closed) log::info("  discord-forum: post closed (converged)");
-                        } catch (const std::exception& ex) {
-                            log::warn("  discord-forum: finalize error: " + what_of(ex));
-                        }
-                    });
-                    if (!queued) log::warn("  discord-forum: finalize error: queue full");
-                };
                 pl.facilitator = persona_engine::facilitator::create_facilitator(std::move(fd));
                 pl.facilitator->start();
                 log::info("  facilitator: started (tick=" + js_number_to_string(config.facilitator.tickMs) + "ms, idleGap=" +
@@ -659,16 +562,13 @@ int run_server() {
                 api::set_facilitator(pl.facilitator);
             }
 
-            // FEATURE ③+④: 合意スコアラー (react は gateway 起動後に結線される)。
+            // FEATURE ③+④: 合意スコアラー。
             if (config.personaEngine.enabled && config.facilitator.enabled && facilitator_llm) {
                 persona_engine::scoring::ConsensusScorerDeps cd;
                 cd.core = pl.core;
                 cd.llm = facilitator_llm;
                 cd.intervalMs = config.facilitator.tickMs;
                 cd.model = is_worker_pool ? non_empty(config.llm.model) : config.llm.model;
-                cd.react = [gateway_slot](const persona_engine::scoring::ConsensusReactInput& i) {
-                    if (auto gw = gateway_slot->get()) gw->react_to_message(i.channelId, i.messageId, i.emoji);
-                };
                 cd.logger = std::make_shared<PrefixLogger>("consensus");
                 pl.consensusScorer = persona_engine::scoring::create_consensus_scorer(std::move(cd));
                 pl.consensusScorer->start();
@@ -724,15 +624,15 @@ int run_server() {
         log::info("  economy-graph: /ludus/economy-graph/:slug — ゲームメカニクス経済グラフ");
     }
 
-    // 分類器 starter (gateway と web-chat で共有。classifier LLM は起動後に変わらない)。
+    // 分類器 starter (classifier LLM は起動後に変わらない)。
     auto make_starter = [&classifier_llm]() {
-        discord_hook::DiscordAutoDiscussionStarterOptions so;
+        auto_discussion::AutoDiscussionStarterOptions so;
         LLMClientPtr c = classifier_llm;
         so.getLlm = [c] { return c; };
-        return discord_hook::create_discord_auto_discussion_starter(std::move(so));
+        return auto_discussion::create_auto_discussion_starter(std::move(so));
     };
 
-    // ─── 軽量 Web チャット UI (/chat) — Discord 非依存の議論経路 ───
+    // ─── 軽量 Web チャット UI (/chat) ───
     {
         std::shared_ptr<persona_engine::db::PersonasRepo> web_personas;
         if (persona_lifecycle) web_personas = std::make_shared<persona_engine::db::PersonasRepo>(persona_lifecycle->peDb);
@@ -869,163 +769,7 @@ int run_server() {
                   (enabled ? "true" : "false") + ", -> " + where + "); 設定は /api/admin/tuning でライブ編集可");
     }
 
-    // 議論キューのサマリ生成 (slash /discutere-queue 用)。core は都度 open/close。
-    sql::DatabasePtr pe_db_for_queue = persona_lifecycle ? persona_lifecycle->peDb : nullptr;
-    auto build_queue_text = [&config, pe_db_for_queue]() {
-        auto core = open_active_kg(config);
-        std::string text;
-        try {
-            text = queue::format_queue_text(queue::build_queue_snapshot(core->raw(), pe_db_for_queue.get(), config.workspace));
-        } catch (...) {
-            core->close();
-            throw;
-        }
-        core->close();
-        return text;
-    };
-
-    // ゲーム感想の匿名収集ストア (専用 sqlite)。
-    auto game_feedback_store = std::make_shared<feedback::GameFeedbackStore>(sql::Database::open("./data/game-feedback.db"));
-
-    // WS: Discord Gateway 常時接続 (公開 URL + 署名検証エンドポイント不要)。botToken 未設定なら skip。
-    discord_hook::DiscordGatewayDeps gd;
-    gd.botToken = config.discord.botToken.value_or("");
-    gd.applicationId = config.discord.applicationId;
-    gd.guildIds = config.discord.guildIds;
-    gd.router.workspaceId = config.workspace;
-    gd.router.adminIds = config.discord.adminIds;
-    gd.requester = middleware::resolve_requester_policy(config.discord.requesterIds, config.discord.adminIds);
-    gd.router.discussionChannelIds = config.discord.discussionChannelIds;
-    // データクロール用チャンネル: 貼られた URL から外部議論データを取り込む。
-    gd.crawlChannelIds = config.discord.crawlChannelIds;
-    // フォーラム集約: guild ごとに解決した Di 管理 forum ID だけを監視し、運用出力チャンネルを自動作成。
-    gd.forum = config.discord.forum;
-    if (flow_engine_llm) {
-        auto deps = std::make_shared<design_diagnostic::DiagnosticDependencies>();
-        deps->llm = flow_engine_llm;
-        gd.mechanicsCheck = deps;
-        gd.levelCheck = deps;
-        // 新フロー (議論/改善/学習/壁打ち) の Discord live 実行依存。
-        flow::FlowDiscordDeps fl;
-        fl.llm = flow_engine_llm;
-        fl.openCore = open_core;
-        fl.listExternalVoices = flow::make_list_external_voices(open_core, config.workspace);
-        fl.sentimentClients = sentiment_clients_of(flow_engine_llm);
-        fl.workspaceId = config.workspace;
-        fl.getYoutubeApiKey = youtube_key;
-        gd.flowLive = std::move(fl);
-    }
-    // フォーラム starter の解析 (flow/entry-discord)。
-    gd.entryParsers.parseForumEntry = [](const std::vector<std::string>& names) {
-        auto p = flow::parse_forum_entry(names);
-        discord_hook::ParsedForumEntry out;
-        out.flow = p.flow;
-        out.tags = p.tags;
-        return out;
-    };
-    gd.entryParsers.parseRoundsTurns = [](const std::string& text) {
-        auto r = flow::parse_rounds_turns(text);
-        return discord_hook::ParsedRoundsTurns{r.rounds, r.turnsPerRound};
-    };
-    gd.entryParsers.parseOpponents = [](const std::string& text) { return flow::parse_opponents(text); };
-    // /debate のパーティ議論 (司会+キーマン+意見、想定発話数で続行/停止)。
-    gd.debate = config.discussion;
-    gd.gitBashPath = git_bash;
-    // ゲーム感想チャンネル: カテゴリ「ゲーム感想」配下の投稿を匿名で意見データ収集。
-    gd.gameFeedback = config.discord.gameFeedback;
-    gd.onGameFeedback = [game_feedback_store](const discord_hook::GameFeedbackInput& fb) {
-        auto r = game_feedback_store->add(fb.gameTitle, fb.content, static_cast<std::int64_t>(fb.createdAt));
-        if (r) log::info("  game-feedback: 収集 [" + fb.gameTitle + "] " + str::js_slice(str::collapse_whitespace(fb.content), 0, 60));
-    };
-    {
-        discord_hook::CrawlDeps cd;
-        cd.createCore = open_core;
-        cd.workspaceId = config.workspace;
-        cd.getYoutubeApiKey = youtube_key;
-        cd.reddit = flow::reddit_credentials_from_env();
-        // website 長文の要約器 (id=67)。LLM があれば要約/raw 2 層で取り込む。
-        if (auto_discussion_llm) {
-            crawler::sources::LlmSummarizerOptions so;
-            so.model = config.llm.model;
-            cd.summarizer = crawler::sources::create_llm_summarizer(auto_discussion_llm, so);
-        }
-        gd.crawlDeps = std::move(cd);
-    }
-    gd.router.getEngine = [] { return api::get_persona_engine(); };
-    gd.router.buildQueueText = build_queue_text;
-    gd.router.triggerBackup = [backup_scheduler] { return backup_scheduler->trigger(); };
-    const int port_int = static_cast<int>(port);
-    gd.router.triggerEconomyAnalysis = [&config, economy_deps, port_int](const std::string& game_title) {
-        if (!ludus::analyze_economy_in_background(config.workspace, game_title, economy_deps))
-            log::error("  economy-graph: analysis failed: queue full or already running");
-        return discord_hook::EconomyAnalysisStarted{ludus::to_slug(game_title), port_int};
-    };
-    // 憑依対象ペルソナの生成 (item7): クロール済み外部発話から C1 採用して flow_persona へ upsert。
-    gd.router.triggerPersonaGenerate = [](const std::optional<std::string>& source) {
-        flow::AdoptRunOptions o;
-        o.sourceFilter = source;
-        o.dry = false;
-        auto summary = flow::run_adopt_from_kg(o);
-        return discord_hook::PersonaGenerateResult{summary.adopted, summary.speakers};
-    };
-    // 分類器は専用 LLM (Haiku / Lictor)。persona engine の summarizer とは別系統。
-    gd.router.classifyInboundMessage = make_starter();
-    // 議論意見へのリアクション → 内部スコア加算 (絵文字ごとの重み)。
-    std::shared_ptr<core::Core> pe_core = persona_lifecycle ? persona_lifecycle->core : nullptr;
-    gd.onReaction = [pe_core](const discord_hook::ReactionInfo& info) {
-        if (!pe_core) return;
-        try {
-            discord_hook::ReactionInput in;
-            in.messageId = info.messageId;
-            in.emoji = info.emoji;
-            discord_hook::apply_reaction(pe_core->raw(), in);
-        } catch (const std::exception& e) {
-            log::warn("  discord-gateway: reaction scoring failed: " + what_of(e));
-        }
-    };
-
-    // Gateway の起動は専用スレッドで (TS の Promise。HTTP の listen を待たせない)。
-    // 起動後に合意スコアラーの 👍 / 未検知投稿の再スイープ / フォーラム収束 finalizer を結線する。
-    const bool forum_enabled = config.discord.forum.enabled;
-    std::thread gateway_thread([gd = std::move(gd), gateway_slot, forum_enabled]() mutable {
-        std::shared_ptr<discord_hook::DiscordGateway> handle;
-        try {
-            handle = discord_hook::start_discord_gateway(std::move(gd));
-        } catch (const std::exception& e) {
-            log::warn("  discord-gateway: startup failed: " + what_of(e));
-            return;
-        }
-        if (!handle) return;
-        {
-            std::lock_guard lock(gateway_slot->mu);
-            gateway_slot->gateway = handle;
-        }
-        // FEATURE ⑤b: 未検知投稿の再スイープを admin API (/api/admin/seed-sweep) に結線。
-        std::weak_ptr<discord_hook::DiscordGateway> weak = handle;
-        api::set_gateway_sweeper([weak](std::optional<double> limit) {
-            auto gw = weak.lock();
-            if (!gw) throw std::runtime_error("discord gateway stopped");
-            std::optional<int> l;
-            if (limit) l = static_cast<int>(*limit);
-            auto r = gw->sweep_unseeded(l);
-            return api::SweepResult{static_cast<double>(r.scanned), static_cast<double>(r.seeded)};
-        });
-        api::set_gateway_thread_starter([weak](const std::string& thread_id) {
-            auto gw = weak.lock();
-            if (!gw) throw std::runtime_error("discord gateway stopped");
-            const auto r = gw->start_existing_thread(thread_id);
-            return api::StartThreadResult{r.queued, r.reason};
-        });
-        log::info("  discord-seed-sweep / consensus-react: wired to gateway");
-        if (!forum_enabled) return;
-        {
-            std::lock_guard lock(gateway_slot->mu);
-            gateway_slot->forum_finalizer = true;
-        }
-        log::info("  discord-forum: convergence finalizer wired");
-    });
-
-    // ─── Slack Socket Mode 起動 (Discord と並ぶ第2トランスポート) ───
+    // ─── Slack Socket Mode 起動 ───
     //   appToken/botToken/channelIds が揃い enabled かつ LLM backend がある時のみ起動。
     std::shared_ptr<slack::SocketModeHandle> slack_socket;
     if (config.slack.enabled && !config.slack.appToken.empty() && !config.slack.botToken.empty() && !config.slack.channelIds.empty() &&
@@ -1049,12 +793,10 @@ int run_server() {
 
     const std::string port_text = js_number_to_string(port);
     log::info("Discutere listening on http://localhost:" + port_text);
-    log::info("  Auth:     Discord Gateway (bot token + admin-id allowlist) / HTTP は X-User-Id・X-User-Role ヘッダー");
+    log::info("  Auth:     HTTP は X-User-Id・X-User-Role ヘッダー");
     log::info("  Tasks:    /api/groups/:id/tasks");
     log::info("  Monitors: /api/groups/:id/monitors");
-    log::info("  Webhooks: /api/webhook/slack, /api/webhook/discord");
-    // TS の文字列のまま (元のソースの文字化け "\u2001E" も同じバイト列で出す)。
-    log::info("  Discord:  Gateway (WS) \xE2\x80\x81" "Eslash + message via bot token");
+    log::info("  Webhooks: /api/webhook/slack");
     log::info("  Admin:    /api/admin/{rules/enabled,session/reset,status}");
     log::info("  Dashboard: /api/admin/dashboard (HTML, admin role)");
     log::info("  Learning:  /learning (local read-only view)");
@@ -1067,7 +809,7 @@ int run_server() {
     // 既定は loopback (127.0.0.1) bind。LAN bind が要る場合のみ BACKEND_HOST=0.0.0.0 等で上書き (config.server.host)。
     http::ServerOptions options;
     options.host = config.server.host;
-    options.port = static_cast<std::uint16_t>(port_int);
+    options.port = static_cast<std::uint16_t>(port);
     auto server = std::make_unique<http::Server>(options, app);
     try {
         server->start();
@@ -1104,11 +846,6 @@ int run_server() {
     }
     try {
         if (slack_socket) slack_socket->stop();
-    } catch (...) {
-    }
-    if (gateway_thread.joinable()) gateway_thread.join();
-    try {
-        if (auto gw = gateway_slot->get()) gw->stop();
     } catch (...) {
     }
     try {

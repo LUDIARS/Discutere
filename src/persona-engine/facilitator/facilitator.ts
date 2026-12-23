@@ -12,12 +12,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { ensureReactionTables, getOpinionScore } from "../../discord-hook/reactions.js";
-import {
-  ensureFacilitatorDirectiveTable,
-  formatDirectivesBlock,
-  listFacilitatorDirectives,
-} from "../../discord-hook/facilitator-directives.js";
+import { ensureOpinionScoreTable, getOpinionScore } from "../../opinion-scores/store.js";
 import { ensureExclusionTable } from "../../core/noise/exclusions.js";
 import type { createCore } from "../../core/index.js";
 import type { PersonasRepo } from "../db/personas-repo.js";
@@ -171,7 +166,7 @@ export function createFacilitator(deps: FacilitatorDeps): Facilitator {
   let running = false;
 
   // スコア参照のため reaction テーブルを冪等確保 + 止揚ストックテーブル。
-  ensureReactionTables(raw);
+  ensureOpinionScoreTable(raw);
   raw.exec(
     `CREATE TABLE IF NOT EXISTS aufhebung_stock (
        id TEXT PRIMARY KEY,
@@ -182,8 +177,6 @@ export function createFacilitator(deps: FacilitatorDeps): Facilitator {
   );
   // ノイズ除外サイドカー表を冪等確保 (まとめ生成時に除外発話を弾くため)。
   ensureExclusionTable(raw);
-  // 進行役への調整指示サイドカー表を冪等確保 (gapTopic で読み、 expand/converge に効かせる)。
-  ensureFacilitatorDirectiveTable(raw);
 
   // 進行役 persona を登録 (収束のまとめ発言者)
   deps.personas.insertOrIgnore({ ...FACILITATOR_PERSONA, traits: [...FACILITATOR_PERSONA.traits] });
@@ -266,12 +259,7 @@ export function createFacilitator(deps: FacilitatorDeps): Facilitator {
     const g = raw
       .prepare("SELECT title, description FROM design_gaps WHERE id = ?")
       .get(gapId) as { title: string; description: string | null } | undefined;
-    const base = g ? `${g.title}\n${g.description ?? ""}`.trim() : "(不明な議題)";
-    // 参加者からの進行調整指示があれば topic 末尾に注入し、 expand/converge/止揚判定の
-    // 全 prompt (gapTopic を読む) に効かせる。
-    const directives = listFacilitatorDirectives(raw, deps.workspaceId, gapId);
-    const block = formatDirectivesBlock(directives);
-    return block ? `${base}\n\n${block}` : base;
+    return g ? `${g.title}\n${g.description ?? ""}`.trim() : "(不明な議題)";
   }
 
   function existingPersonaNames(sessionId: string): string[] {

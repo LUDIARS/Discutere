@@ -99,8 +99,6 @@ TEST_CASE("paper-review.test: apply_paper_edit / coerce / 承認語 / md 往復 
     W3O_SAME(to_json(coerce_paper_draft(Json(nullptr), base)), to_json(base));
     for (const char* t : {"開始", "承認", "OK", "ok。", "これで開始", "✅", "go"}) CHECK(is_approval_text(t));
     for (const char* t : {"", "メカニクスにガチャを追加", "もっと否定的に", "開始したい理由は"}) CHECK(!is_approval_text(t));
-    for (const char* t : {"戻す", "戻して", "undo", "revert", "↶", "取り消し"}) CHECK(is_revert_text(t));
-    for (const char* t : {"", "開始", "メカニクスを戻して具体化", "もっと簡単に"}) CHECK(!is_revert_text(t));
     // ハイブリッド源泉: ドラフト ⇄ 本文 md の往復
     auto draft = with_derived_body(PaperContent{"スイカゲームの面白さ", {"開発"}, "開発者観点で",
                                                 {MechanicSummary{"落下", "果物を落とす", std::string("爽快"), {}, {}, {}, {}}}, {}, {}, {}, {}, {}, {}});
