@@ -104,6 +104,27 @@ EnsuredDebaters ensure_debaters(const std::vector<FlowPersona>& cast, const Warn
     return {*pro, *con, working};
 }
 
+std::vector<FlowPersona> promote_opinion_debaters(std::vector<FlowPersona> cast) {
+    int pro_count = 0;
+    int con_count = 0;
+    for (const auto& p : cast) {
+        if (p.role == "debater" && p.stance == "pro") ++pro_count;
+        else if (p.role == "debater" && p.stance == "con") ++con_count;
+    }
+    for (auto& p : cast) {
+        if (p.role != "opinion") continue;
+        p.role = "debater";
+        if (pro_count <= con_count) {
+            p.stance = "pro";
+            ++pro_count;
+        } else {
+            p.stance = "con";
+            ++con_count;
+        }
+    }
+    return cast;
+}
+
 FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std::string& theme, const std::vector<FlowTag>& tags,
                                       const FlowRunOptions& options) {
     const auto& cfg = config::get_config();
@@ -160,8 +181,9 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
     if (!proxy_mode && options.personaIds) cast_args.personaIds = *options.personaIds;
     cast_args.roster = roster;
     cast_args.warn = warn;
-    const auto seed_cast = build_flow_cast(cast_args);
+    auto seed_cast = build_flow_cast(cast_args);
     if (seed_cast.empty()) throw std::runtime_error("run_dialectic_flow: cast is empty");
+    if (!proxy_mode) seed_cast = promote_opinion_debaters(std::move(seed_cast));
     SetupSessionPersonasArgs sp;
     sp.theme = theme;
     sp.sessionId = session_id;
@@ -743,9 +765,10 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
         // ── [5] 計測型収束 (コードのみ・2/3 + aufhebungTarget 上限キャップ) ──────
         ConvergenceInput ci;
         ci.unresolvedRebuttals = static_cast<double>(graph.unresolved_rebuttals().size());
-        // 投票を回さないとき (v2 既定) の信号 (b) は「論点が閉じた」= 1.0。旧版の 3 票はほぼ常に集中していたので
-        // 収束の振る舞いはそのまま。打ち切った論点は結論の決着表に「未討議」で載る (隠れた打ち切りにしない)。
-        ci.winnerShare = cfg.flow.dialectic.vote ? evaluation.winnerShare : std::optional<double>(1.0);
+        // 投票を回さないとき (v2 既定) の信号 (b) は「論点が止揚・論破で決着した」ときだけ立てる (結論なしでは立てない)。
+        // 打ち切った論点は結論の決着表に「未討議」で載る (隠れた打ち切りにしない)。
+        const IssueOutcome current_outcome = issue_outcome(settlement.refutation, settlement.tensions);
+        ci.winnerShare = dialectic_convergence_share(cfg.flow.dialectic.vote, evaluation.winnerShare, current_outcome);
         ci.convergeShare = cfg.flow.convergeShare;
         ci.newClaimsInWindow = graph.new_claims_since(global_turn - std::max(1.0, cfg.flow.dialectic.staleTurns));
         ci.ratifiedAufhebenCount = static_cast<double>(ratified_aufheben.size());

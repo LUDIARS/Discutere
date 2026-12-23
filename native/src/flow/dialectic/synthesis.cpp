@@ -179,7 +179,8 @@ std::string build_ratify_prompt(const BuildRatifyPromptArgs& args) {
            "# チェックリスト (敵対的批准 — 甘い受諾をしない)\n" + "あなたの主張の根拠は [" + str::join(ids, ", ") + "] だった。" +
            "この統合案で**実際に保存されているもの**を ID で挙げよ。" +
            "保存が確認できた根拠が過半数に満たなければ reject し、欠けているものを指摘せよ。" +
-           "**デフォルトは reject** — 保存を自分で確認できたときだけ accept せよ。\n\n" + "次の JSON 1 個だけを返してください:\n" +
+           "また、論点の問いに正面から答えているか (判定基準を別の問いにすり替えていないか) も確かめ、すり替えがあれば reject せよ。" +
+           "**デフォルトは reject** — 保存と問いへの適合を自分で確認できたときだけ accept せよ。\n\n" + "次の JSON 1 個だけを返してください:\n" +
            "{\"verdict\": \"accept\" | \"reject\", \"preservedIds\": [\"<確認できた根拠id>\"], " +
            "\"missing\": [\"<欠けている根拠id>\"], \"reason\": \"<一言>\"}";
 }
@@ -198,6 +199,7 @@ RatificationEntry ratify_synthesis(persona_engine::LLMClient& llm, const RatifyA
         return reject_default("崩れずに残った根拠が無い");
     }
     persona_engine::LLMInvokeArgs call;
+    call.promptCache = false;  // 一度きりの判定 (キャッシュ書き込みは割高、claude-context-fork.md §6)
     call.prompt = build_ratify_prompt(args);
     if (args.model && !args.model->empty()) call.model = *args.model;
     const auto result = llm.invoke(call);

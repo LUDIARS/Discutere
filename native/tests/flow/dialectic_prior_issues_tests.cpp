@@ -95,4 +95,43 @@ TEST_CASE("共有文脈: これまでの論点を入れても定立と応酬の�
     CHECK(exchange.rfind(prefix, 0) == 0);
 }
 
+TEST_CASE("これまでの論点: 結論なし・未決の論点は「決着した前提」に混ぜず別見出しに分ける (P3)") {
+    RoundSummary settled = round_of(1, "論点「A」【止揚】 — 賛成 / 反対 ⇒ 止揚: 両立", {"両立"});
+    settled.outcome = "aufheben";
+    RoundSummary undecided = round_of(2, "論点「B」【結論なし】 — 賛成 / 反対 ⇒ 結論なし: 未決");
+    undecided.outcome = "none";
+
+    // 未決だけのとき: 「決着した内容。前提として扱い」の見出しを出さない。
+    const auto only_undecided = render_prior_issues_block({undecided}, 3);
+    CHECK(only_undecided.has_value());
+    if (only_undecided) {
+        CHECK(only_undecided->find("前提として扱い") == std::string::npos);
+        CHECK(only_undecided->find("# これまでの論点 (未決・結論なし)") != std::string::npos);
+        CHECK(only_undecided->find("結論の前提には使わない") != std::string::npos);
+        CHECK(only_undecided->find("論点「B」【結論なし】") != std::string::npos);
+    }
+
+    // 決着済みと未決が混在するとき: 2 つの節に分けて並べる。
+    const auto mixed = render_prior_issues_block({settled, undecided}, 3);
+    CHECK(mixed.has_value());
+    if (mixed) {
+        const auto pos_settled_head = mixed->find("# これまでの論点の結論");
+        const auto pos_a = mixed->find("論点「A」【止揚】");
+        const auto pos_undecided_head = mixed->find("# これまでの論点 (未決・結論なし)");
+        const auto pos_b = mixed->find("論点「B」【結論なし】");
+        CHECK(pos_settled_head != std::string::npos);
+        CHECK(pos_a != std::string::npos);
+        CHECK(pos_undecided_head != std::string::npos);
+        CHECK(pos_b != std::string::npos);
+        CHECK(pos_settled_head < pos_a);
+        CHECK(pos_a < pos_undecided_head);
+        CHECK(pos_undecided_head < pos_b);
+    }
+
+    // outcome 未設定でも summary のラベル「【結論なし】」から未決として分離できる。
+    const auto by_label = render_prior_issues_block({round_of(1, "論点「X」【結論なし】")}, 2);
+    CHECK(by_label.has_value());
+    if (by_label) CHECK(by_label->find("結論の前提には使わない") != std::string::npos);
+}
+
 DI_TEST_MAIN()
