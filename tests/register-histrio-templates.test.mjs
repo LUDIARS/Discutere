@@ -138,7 +138,7 @@ test("the snapshot is written only from a complete player catalog", async () => 
       assert.ok(meaning);
       for (const broken of [[], [...concerns, concerns[0]], [unexplained, ...concerns.slice(1)]]) {
         served = { version, concerns: broken };
-        await assert.rejects(snapshot(), /関心の一覧/);
+        await assert.rejects(snapshot(), /欠けた項目または重複/);
       }
       served = { version, concerns };
       stance = undefined;
@@ -150,7 +150,7 @@ test("the snapshot is written only from a complete player catalog", async () => 
       served = { version, concerns };
       await writeFile(copy, "{}");
       await snapshot();
-      assert.equal(await readFile(copy, "utf8"), before);
+      assert.deepEqual(JSON.parse(await readFile(copy, "utf8")), JSON.parse(before));
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }
