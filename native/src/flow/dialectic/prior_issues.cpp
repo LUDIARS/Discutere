@@ -17,7 +17,7 @@ constexpr const char* UNDECIDED_HEADING =
     "前の論点で決着しなかった内容。結論の前提には使わない (未決として扱う)。";
 
 bool is_unsettled_round(const RoundSummary& r) {
-    if (r.outcome && *r.outcome == "none") return true;
+    if (r.outcome) return *r.outcome == "none";
     return str::contains(r.summary, "【結論なし】") || str::contains(r.summary, "【未決】");
 }
 
@@ -47,7 +47,8 @@ std::optional<std::string> render_prior_issues_block(const std::vector<RoundSumm
     std::size_t used = 0;
     bool has_settled = false;
     bool has_unsettled = false;
-    std::size_t omitted = 0;
+    std::size_t omitted_settled = 0;
+    std::size_t omitted_unsettled = 0;
     for (auto it = prior.rbegin(); it != prior.rend(); ++it) {
         const bool unsettled = is_unsettled_round(**it);
         std::string entry = render_entry(**it);
@@ -55,8 +56,9 @@ std::optional<std::string> render_prior_issues_block(const std::vector<RoundSumm
         if (unsettled && !has_unsettled) heading_add = str::js_length(UNDECIDED_HEADING) + (has_settled ? 2 : 0);
         else if (!unsettled && !has_settled) heading_add = str::js_length(SETTLED_HEADING) + (has_unsettled ? 2 : 0);
         const std::size_t len = heading_add + str::js_length(entry) + 1;
-        if (omitted > 0 || used + len > max_chars) {
-            omitted += 1;
+        if ((omitted_settled + omitted_unsettled) > 0 || used + len > max_chars) {
+            if (unsettled) ++omitted_unsettled;
+            else ++omitted_settled;
             continue;
         }
         used += len;
@@ -71,19 +73,19 @@ std::optional<std::string> render_prior_issues_block(const std::vector<RoundSumm
     for (const auto& e : kept) (e.unsettled ? undecided_lines : settled_lines).push_back(e.text);
 
     std::string out;
-    if (!settled_lines.empty() || (undecided_lines.empty() && omitted > 0)) {
+    if (!settled_lines.empty() || omitted_settled > 0) {
         out = SETTLED_HEADING;
-        if (omitted > 0 && undecided_lines.empty())
-            out += "\n- (より前の論点 " + std::to_string(omitted) + " 件は長さの上限で省略)";
+        if (omitted_settled > 0)
+            out += "\n- (より前の論点 " + std::to_string(omitted_settled) + " 件は長さの上限で省略)";
         for (const auto& e : settled_lines) out += "\n" + e;
     }
-    if (!undecided_lines.empty()) {
+    if (!undecided_lines.empty() || omitted_unsettled > 0) {
         if (!out.empty()) out += "\n\n";
         out += UNDECIDED_HEADING;
+        if (omitted_unsettled > 0)
+            out += "\n- (より前の論点 " + std::to_string(omitted_unsettled) + " 件は長さの上限で省略)";
         for (const auto& e : undecided_lines) out += "\n" + e;
     }
-    if (omitted > 0 && !undecided_lines.empty())
-        out += "\n- (より前の論点 " + std::to_string(omitted) + " 件は長さの上限で省略)";
     return out;
 }
 

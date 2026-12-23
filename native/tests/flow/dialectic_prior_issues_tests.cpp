@@ -132,6 +132,16 @@ TEST_CASE("これまでの論点: 結論なし・未決の論点は「決着し�
     const auto by_label = render_prior_issues_block({round_of(1, "論点「X」【結論なし】")}, 2);
     CHECK(by_label.has_value());
     if (by_label) CHECK(by_label->find("結論の前提には使わない") != std::string::npos);
+
+    // outcome が aufheben/refuted なら、要約文中に「【未決】」が含まれていても決着済みとして扱う。
+    RoundSummary settled_with_word = round_of(1, "論点「Y」【止揚】 — 残課題【未決】を別枠化");
+    settled_with_word.outcome = "aufheben";
+    const auto by_outcome = render_prior_issues_block({settled_with_word}, 2);
+    CHECK(by_outcome.has_value());
+    if (by_outcome) {
+        CHECK(by_outcome->find("# これまでの論点の結論") != std::string::npos);
+        CHECK(by_outcome->find("# これまでの論点 (未決・結論なし)") == std::string::npos);
+    }
 }
 
 DI_TEST_MAIN()

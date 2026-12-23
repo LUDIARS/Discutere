@@ -40,9 +40,9 @@ EnsuredDebaters ensure_debaters(const std::vector<FlowPersona>& cast, const Warn
 
 /**
  * R2: dialectic では発言機会のない opinion 枠を残さず、pro/con が均等になるよう debater へ昇格する。
- * これによりモデル編成先頭 (roster.discussants[0]) が空席にならず議論へ参加する。
+ * 同数のときは rng で 1/2 に振り分け、先頭モデルが毎回賛成側へ偏るのを防ぐ。
  */
-std::vector<FlowPersona> promote_opinion_debaters(std::vector<FlowPersona> cast);
+std::vector<FlowPersona> promote_opinion_debaters(std::vector<FlowPersona> cast, const Rng& rng = {});
 
 /**
  * dialectic エンジンで議論フローを実行する。run_flow (rounds) と同じ FlowDirectorResult を返す (dispatch / 露出面の互換)。

@@ -171,8 +171,10 @@ std::string build_ratify_prompt(const BuildRatifyPromptArgs& args) {
         list.push_back("- [" + g.id + "] " + g.text);
     }
     const std::string preserves = str::join(args.preserves, ", ");
+    const std::string issue_section = args.issueTitle.empty() ? std::string() : "# 論点\n" + args.issueTitle + "\n\n";
     return "あなたは議論ペルソナ「" + args.personaName + "」。この議論でのあなたの立場は " + position.stance + "、" +
-           "主張は「" + position.claim + "」です。\n\n" + "# あなたの主張の根拠 (議論で崩れずに残ったもの)\n" + str::join(list, "\n") + "\n\n" +
+           "主張は「" + position.claim + "」です。\n\n" + issue_section +
+           "# あなたの主張の根拠 (議論で崩れずに残ったもの)\n" + str::join(list, "\n") + "\n\n" +
            "# 提示された統合案\n" + args.synthesisText + "\n" +
            ((args.elevates && !args.elevates->empty()) ? "新しい枠: " + *args.elevates + "\n" : "") +
            "(統合案が保存を主張する根拠: [" + (preserves.empty() ? "なし" : preserves) + "])\n\n" +
@@ -280,6 +282,7 @@ SynthesisOutcome run_synthesis_loop(const SynthesisLoopArgs& args) {
             ra.synthesisText = candidate.text;
             ra.preserves = candidate.preserves;
             ra.elevates = candidate.elevates;
+            ra.issueTitle = args.issueTitle;
             ra.model = args.judgeModel;
             ra.warn = args.warn;
             ratifications.push_back(ratify_synthesis(*args.ratifyLlm, ra));

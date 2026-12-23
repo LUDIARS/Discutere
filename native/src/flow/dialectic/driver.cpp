@@ -104,7 +104,7 @@ EnsuredDebaters ensure_debaters(const std::vector<FlowPersona>& cast, const Warn
     return {*pro, *con, working};
 }
 
-std::vector<FlowPersona> promote_opinion_debaters(std::vector<FlowPersona> cast) {
+std::vector<FlowPersona> promote_opinion_debaters(std::vector<FlowPersona> cast, const Rng& rng) {
     int pro_count = 0;
     int con_count = 0;
     for (const auto& p : cast) {
@@ -114,7 +114,9 @@ std::vector<FlowPersona> promote_opinion_debaters(std::vector<FlowPersona> cast)
     for (auto& p : cast) {
         if (p.role != "opinion") continue;
         p.role = "debater";
-        if (pro_count <= con_count) {
+        const double u = rng ? rng() : crypto::random_unit();
+        const bool pick_pro = pro_count < con_count || (pro_count == con_count && u < 0.5);
+        if (pick_pro) {
             p.stance = "pro";
             ++pro_count;
         } else {
@@ -183,7 +185,7 @@ FlowDirectorResult run_dialectic_flow(persona_engine::LLMClient& llm, const std:
     cast_args.warn = warn;
     auto seed_cast = build_flow_cast(cast_args);
     if (seed_cast.empty()) throw std::runtime_error("run_dialectic_flow: cast is empty");
-    if (!proxy_mode) seed_cast = promote_opinion_debaters(std::move(seed_cast));
+    if (!proxy_mode) seed_cast = promote_opinion_debaters(std::move(seed_cast), rng);
     SetupSessionPersonasArgs sp;
     sp.theme = theme;
     sp.sessionId = session_id;

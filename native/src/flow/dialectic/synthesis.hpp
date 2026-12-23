@@ -58,6 +58,8 @@ struct BuildRatifyPromptArgs {
     std::string synthesisText;
     std::vector<std::string> preserves;
     std::optional<std::string> elevates;
+    /** 論点名 (すり替え検査で「どの問いへの答えか」を参照させる。空なら省略)。 */
+    std::string issueTitle = {};
 };
 std::string build_ratify_prompt(const BuildRatifyPromptArgs& args);
 

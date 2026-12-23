@@ -340,10 +340,10 @@ TEST_CASE("v2: dialectic は opinion 枠を pro/con debater へ均等昇格し�
     con.role = "debater";
     con.stance = "con";
 
-    const auto promoted = promote_opinion_debaters({fac, op1, op2, pro, con});
-    CHECK_EQ(promoted[0].role, std::string("facilitator"));
+    const auto promoted_pro = promote_opinion_debaters({fac, op1, op2, pro, con}, [] { return 0.1; });
+    CHECK_EQ(promoted_pro[0].role, std::string("facilitator"));
     int pro_n = 0, con_n = 0, op_n = 0;
-    for (const auto& p : promoted) {
+    for (const auto& p : promoted_pro) {
         if (p.role == "opinion") ++op_n;
         if (p.role == "debater" && p.stance == "pro") ++pro_n;
         if (p.role == "debater" && p.stance == "con") ++con_n;
@@ -351,8 +351,13 @@ TEST_CASE("v2: dialectic は opinion 枠を pro/con debater へ均等昇格し�
     CHECK_EQ(op_n, 0);
     CHECK_EQ(pro_n, 2);
     CHECK_EQ(con_n, 2);
-    CHECK_EQ(promoted[1].model, std::string("top-model"));
-    CHECK_EQ(promoted[1].role, std::string("debater"));
+    CHECK_EQ(promoted_pro[1].model, std::string("top-model"));
+    CHECK_EQ(promoted_pro[1].role, std::string("debater"));
+    CHECK_EQ(promoted_pro[1].stance, std::string("pro"));
+
+    const auto promoted_con = promote_opinion_debaters({fac, op1, pro, con}, [] { return 0.9; });
+    CHECK_EQ(promoted_con[1].role, std::string("debater"));
+    CHECK_EQ(promoted_con[1].stance, std::string("con"));
 }
 
 TEST_CASE("v2: 批准プロンプトは問いのすり替え検査を含み、一度きりの判定・要約は promptCache=false で呼ぶ") {
@@ -368,15 +373,17 @@ TEST_CASE("v2: 批准プロンプトは問いのすり替え検査を含み、�
         }
     };
 
-    // 1. ratify_synthesis: P3 すり替えチェック文言 + promptCache=false
+    // 1. ratify_synthesis: P3 論点タイトル + すり替えチェック文言 + promptCache=false
     CaptureCacheLLM ratify_llm(R"({"verdict":"accept","preservedIds":["pro-G1"],"missing":[],"reason":"ok"})");
     RatifyArgs ra;
     ra.position = position("A", "pro", "賛成", {ground("pro-G1", "unchallenged")});
     ra.personaName = "宮本";
     ra.synthesisText = "統合案";
+    ra.issueTitle = "ガチャ天井は必要か";
     CHECK_EQ(ratify_synthesis(ratify_llm, ra).verdict, std::string("accept"));
     CHECK_EQ(ratify_llm.caches.size(), std::size_t{1});
     CHECK(!ratify_llm.caches[0]);
+    CHECK(ratify_llm.prompts[0].find("# 論点\nガチャ天井は必要か") != std::string::npos);
     CHECK(ratify_llm.prompts[0].find("すり替えていないか") != std::string::npos);
 
     // 2. resolve_fact_tension: promptCache=false
