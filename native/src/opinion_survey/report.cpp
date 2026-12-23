@@ -146,16 +146,28 @@ std::string survey_report(const std::string& topic, const Json& result) {
         const double svd_sum = (svd.size() >= 2 && svd[0].is_number() && svd[1].is_number())
                                    ? (svd[0].get<double>() + svd[1].get<double>())
                                    : 0.0;
-        const double split_share = json_number(md, "factionSplitShare", 0.0);
-        const double same_k_share = json_number(md, "clusterKShare", 0.0);
+        const auto split_opt = json_opt_number(md, "factionSplitShare");
+        const auto same_k_opt = json_opt_number(md, "clusterKShare");
+        bool has_split_axis = false;
+        for (const auto& d : json_array(result, "directions"))
+            if (json_string(d, "verdict") == "split") has_split_axis = true;
+
         if (clusters.size() <= 1) {
-            out += "- **意見クラスタ (球面 k-means):** はっきりした派閥なし（単一の意見分布。SVD 上位 2 主成分の累積寄与率 " +
-                   pct(svd_sum) + "、やり直しで派閥ありと出た割合 " + pct(split_share) + "）\n";
+            out += "- **意見クラスタ:** クラスタ分析では派閥を分けられなかった（主成分上位 2 軸の累積寄与率 " + pct(svd_sum);
+            if (split_opt) out += "、やり直しで派閥ありと出た割合 " + pct(*split_opt);
+            out += "）\n";
+            if (has_split_axis)
+                out += "  - なお、事前セグメント別では「層で割れる」軸があるため、上の「方向の強さ」の層別結果も参照すること。\n";
         } else {
             const double sil = json_number(md, "silhouette");
-            out += "- **発見された意見クラスタ (球面 k-means):** " + std::to_string(clusters.size()) + " 派閥 (シルエット係数 " +
-                   js_number_to_string(std::round(sil * 100) / 100.0) + "、SVD 上位 2 主成分の累積寄与率 " + pct(svd_sum) +
-                   "、やり直しで派閥あり " + pct(split_share) + " / 同じ派閥数 " + pct(same_k_share) + ")\n";
+            const bool unstable = (split_opt && *split_opt < 0.5) || (same_k_opt && *same_k_opt < 0.5);
+            out += "- **発見された意見クラスタ:** " + std::to_string(clusters.size()) + " 派閥";
+            if (unstable) out += "（不安定 — 前提を揺らすと派閥数や割れ方が変わる）";
+            out += " (シルエット係数 " + js_number_to_string(std::round(sil * 100) / 100.0) +
+                   "、主成分上位 2 軸の累積寄与率 " + pct(svd_sum);
+            if (split_opt && same_k_opt)
+                out += "、やり直しで派閥あり " + pct(*split_opt) + " / 同じ派閥数 " + pct(*same_k_opt);
+            out += ")\n";
             for (const auto& c : clusters) {
                 out += "  - クラスタ " + std::to_string(json_int(c, "id") + 1) + ": " + pct(json_number(c, "share")) +
                        " (擬似回答者 " + std::to_string(json_int(c, "count")) + " 人、主構成層: " +

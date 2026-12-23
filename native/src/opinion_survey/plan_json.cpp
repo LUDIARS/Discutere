@@ -350,6 +350,7 @@ Json result_to_json(const SurveyResult& result) {
                   {"silhouette", result.multidim.silhouette},
                   {"factionSplitShare", result.multidim.factionSplitShare},
                   {"clusterKShare", result.multidim.clusterKShare},
+                  {"clusterStable", result.multidim.clusterStable},
                   {"clusters", clusters},
                   {"svdVariance", result.multidim.svdVariance},
                   {"svdTopAxes", result.multidim.svdTopAxes}};

@@ -11,12 +11,12 @@
 namespace di::opinion_survey {
 
 /** 結果に残す計算の版。式・既定値を変えたら上げる。 */
-inline constexpr const char* ENGINE_VERSION = "di2-2026-12-23.1";
+inline constexpr const char* ENGINE_VERSION = "di2-2026-12-23.2";
 
-/** 統計的に誤差が飽和する固定母集団サイズ (Cochran 公式 + 最小層確保 + 多次元回帰基準)。 */
-inline constexpr int SINGLE_MARKET_RESPONDENTS = 600;       // 95% 誤差 ±4.0%、最小層 5% で 30 人確保
-inline constexpr int SINGLE_MARKET_REPL_RESPONDENTS = 400;  // 60 回リプリケーション用 (±4.9%)
-inline constexpr int PER_MARKET_RESPONDENTS = 400;          // 国・地域別: 1 市場あたり固定 400 人 (±4.9%)
+/** モンテカルロ標本誤差が飽和する固定母集団サイズ (確かさの区間は人数ではなく前提を揺らしたやり直しから出す)。 */
+inline constexpr int SINGLE_MARKET_RESPONDENTS = 600;       // 単一試行の標本誤差上限 ±4.0%、最小層 5% で 30 人確保
+inline constexpr int SINGLE_MARKET_REPL_RESPONDENTS = 400;  // 60 回リプリケーション用 (同 ±4.9%)
+inline constexpr int PER_MARKET_RESPONDENTS = 400;          // 国・地域別: 1 市場あたり固定 400 人 (同 ±4.9%)
 inline constexpr int PER_MARKET_REPL_RESPONDENTS = 250;     // 国・地域別のリプリケーション用
 inline constexpr int MAX_MARKETS = 6;                       // JP / NA / EU / CN / KR / OTHER の最大 6 市場
 

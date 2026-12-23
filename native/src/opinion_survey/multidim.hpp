@@ -61,13 +61,15 @@ struct MultidimResult {
     PlsResult pls;
     /** 回答者軸 × 施策軸 の交互作用 (有意なもの優先、|tValue| 降順)。 */
     std::vector<InteractionEntry> interactions;
-    /** 球面 k-means で発見した派閥クラスタ (K = 1 のときは単一集団 1 件 = 派閥なし)。 */
+    /** 信号部分空間上の k-means で発見した派閥クラスタ (K = 1 のときは単一集団 1 件 = 派閥を分けられなかった)。 */
     double silhouette = 0;
     /** やり直しの中で派閥あり (K >= 2) になった割合 / 本番と同じ K になった割合。 */
     double factionSplitShare = 0;
     double clusterKShare = 0;
+    /** やり直しで派閥ありと派閥数の両方が過半 (50% 以上) 再現されたか。 */
+    bool clusterStable = false;
     std::vector<OpinionCluster> clusters;
-    /** SVD 上位 2 主成分の寄与率 (explained variance ratio)。 */
+    /** PCA 上位 2 主成分の寄与率 (explained variance ratio)。 */
     std::array<double, 2> svdVariance{};
     /** PC1 / PC2 を構成する上位次元名 (各最大 3 件)。 */
     std::array<std::vector<std::string>, 2> svdTopAxes;
@@ -80,7 +82,7 @@ PlsResult fit_pls(const Matrix& x, const std::vector<double>& y, const std::vect
 /** 回答者軸 × 施策軸 の交互作用マトリクスを推定する。 */
 std::vector<InteractionEntry> compute_interaction_matrix(const Plan& plan, const std::vector<Respondent>& panel);
 
-/** 多次元意見ベクトルに対して加重球面 k-means (K=1..5、単峰正規ヌル比較付き) + 加重 SVD 2D 射影を実行する。 */
+/** 多次元意見ベクトルに対して無標準化 PCA 信号部分空間上の加重 k-means (K=1..5、単峰正規ヌル Gap 比較付き) を実行する。 */
 MultidimResult analyze_multidim(const Plan& plan, const std::vector<Respondent>& panel, std::uint64_t seed);
 
 /** リプリケーション安定度チェック用: パネルに対して K = 1..5 の派閥数だけを軽量判定する。 */

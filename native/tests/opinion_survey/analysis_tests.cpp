@@ -379,8 +379,8 @@ TEST_CASE("multidim analysis discovers polarized clusters and explains variance 
 }
 
 TEST_CASE("homogeneous population does not invent fake factions") {
-    const auto same_dir = known_plan({{1.2, 0.0}, {1.2, 0.0}});
-    const auto neutral = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+    const auto same_dir = known_plan({{1.2, 0.0, 0.0, 0.0, 0.0}, {1.2, 0.0, 0.0, 0.0, 0.0}});
+    const auto neutral = known_plan({{0.0, 0.0, 0.0, 0.0, 0.0}, {0.0, 0.0, 0.0, 0.0, 0.0}});
     int fake_same = 0, fake_neutral = 0;
     for (std::uint64_t seed = 1; seed <= 10; ++seed) {
         const auto p1 = run_survey(same_dir, {}, {}, SINGLE_MARKET_RESPONDENTS, 6, seed);
@@ -390,6 +390,65 @@ TEST_CASE("homogeneous population does not invent fake factions") {
     }
     CHECK_EQ(fake_same, 0);
     CHECK(fake_neutral <= 1);
+}
+
+TEST_CASE("single-axis split is detected even with 5 axes, 5 segments, and 4 policies") {
+    Plan plan;
+    plan.topic = "5軸1軸割れテスト";
+    for (int a = 0; a < 5; ++a)
+        plan.axes.push_back({"x" + std::to_string(a), "軸" + std::to_string(a), "低", "高", 0.0, "", {}, 0.0});
+    plan.policies = {
+        {"p0", "案0", {1.0, 0.0, 0.0, 0.0, 0.0}, {}, 0.0},
+        {"p1", "案1", {-1.0, 0.0, 0.0, 0.0, 0.0}, {}, 0.0},
+        {"p2", "案2", {0.5, 0.5, 0.0, 0.0, 0.0}, {}, 0.0},
+        {"p3", "案3", {0.0, 0.0, 0.5, -0.5, 0.0}, {}, 0.0},
+    };
+    // 5 層: 2 層が軸 0 = +1.4、3 層が軸 0 = -1.4、残り 4 軸は 0 (spread = 0.6)。
+    for (int s = 0; s < 5; ++s) {
+        plan.segments.push_back({"s" + std::to_string(s), "層" + std::to_string(s), 0.2, flat_profile()});
+        std::vector<RuleCell> row(5, RuleCell{0.0, 0.6, "learned"});
+        row[0].pull = s < 2 ? 1.4 : -1.4;
+        plan.rules.push_back(std::move(row));
+    }
+    int detected = 0;
+    for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+        const auto panel = run_survey(plan, {}, {}, SINGLE_MARKET_RESPONDENTS, 6, seed);
+        const auto md = analyze_multidim(plan, panel, seed);
+        if (md.clusters.size() == 2u) ++detected;
+    }
+    CHECK(detected >= 9);
+}
+
+TEST_CASE("three distinct factions are preserved across 4 and 8 axes without collapsing to 2") {
+    const auto run_three_factions = [](int num_axes) {
+        Plan plan;
+        plan.topic = "3派閥テスト";
+        for (int a = 0; a < num_axes; ++a)
+            plan.axes.push_back({"x" + std::to_string(a), "軸" + std::to_string(a), "低", "高", 0.0, "", {}, 0.0});
+        std::vector<double> l0(static_cast<std::size_t>(num_axes), 0.0), l1 = l0, l2 = l0;
+        l0[0] = 1.0;
+        l1[1] = 1.0;
+        l2[0] = -1.0;
+        l2[1] = -1.0;
+        plan.policies = {{"p0", "案0", l0, {}, 0.0}, {"p1", "案1", l1, {}, 0.0}, {"p2", "案2", l2, {}, 0.0}};
+        const std::vector<std::pair<double, double>> centers{{1.8, 0.0}, {-0.9, 1.6}, {-0.9, -1.6}};
+        for (int s = 0; s < 3; ++s) {
+            plan.segments.push_back({"s" + std::to_string(s), "層" + std::to_string(s), 1.0 / 3.0, flat_profile()});
+            std::vector<RuleCell> row(static_cast<std::size_t>(num_axes), RuleCell{0.0, 0.6, "learned"});
+            row[0].pull = centers[static_cast<std::size_t>(s)].first;
+            row[1].pull = centers[static_cast<std::size_t>(s)].second;
+            plan.rules.push_back(std::move(row));
+        }
+        int exact_three = 0;
+        for (std::uint64_t seed = 1; seed <= 10; ++seed) {
+            const auto panel = run_survey(plan, {}, {}, SINGLE_MARKET_RESPONDENTS, 6, seed);
+            const auto md = analyze_multidim(plan, panel, seed);
+            if (md.clusters.size() == 3u) ++exact_three;
+        }
+        return exact_three;
+    };
+    CHECK(run_three_factions(4) >= 9);
+    CHECK(run_three_factions(8) >= 9);
 }
 
 TEST_CASE("null interaction scenarios rarely report significant interactions") {

@@ -62,35 +62,97 @@ std::vector<double> solve_small(std::vector<std::vector<double>> a, std::vector<
     return x;
 }
 
-struct KMeansFit {
-    std::vector<int> labels;
-    std::vector<std::vector<double>> centroids;
-    double objective = -std::numeric_limits<double>::infinity();
-    double minShare = 0;
-    double minCentroidDist = 0;
+/** 対称行列 (dim <= 20) のヤコビ固有値分解。固有値降順に整列し、固有ベクトルの符号を決定的に固定する。 */
+struct EigenDecomp {
+    std::vector<double> values;
+    std::vector<std::vector<double>> vectors;  // vectors[comp][j]
 };
 
-/** 加重球面 k-means の 1 試行。 */
-KMeansFit run_spherical_kmeans_once(const std::vector<std::vector<double>>& unit_vecs, const std::vector<double>& weights, int k,
-                                    SurveyRng& rng) {
-    const std::size_t n = unit_vecs.size();
-    const std::size_t d = unit_vecs.front().size();
+EigenDecomp jacobi_eigen(std::vector<std::vector<double>> a) {
+    const std::size_t d = a.size();
+    std::vector<std::vector<double>> v(d, std::vector<double>(d, 0.0));
+    for (std::size_t i = 0; i < d; ++i) v[i][i] = 1.0;
+
+    for (int sweep = 0; sweep < 60; ++sweep) {
+        double max_off = 0;
+        std::size_t p = 0, q = 1;
+        for (std::size_t i = 0; i < d; ++i)
+            for (std::size_t j = i + 1; j < d; ++j)
+                if (std::abs(a[i][j]) > max_off) {
+                    max_off = std::abs(a[i][j]);
+                    p = i;
+                    q = j;
+                }
+        if (max_off <= 1e-12) break;
+        const double app = a[p][p], aqq = a[q][q], apq = a[p][q];
+        const double tau = (aqq - app) / (2.0 * apq);
+        const double t = (tau >= 0 ? 1.0 : -1.0) / (std::abs(tau) + std::sqrt(1.0 + tau * tau));
+        const double c = 1.0 / std::sqrt(1.0 + t * t);
+        const double s = t * c;
+
+        a[p][p] = app - t * apq;
+        a[q][q] = aqq + t * apq;
+        a[p][q] = a[q][p] = 0.0;
+        for (std::size_t k = 0; k < d; ++k) {
+            if (k == p || k == q) continue;
+            const double akp = a[k][p], akq = a[k][q];
+            a[k][p] = a[p][k] = c * akp - s * akq;
+            a[k][q] = a[q][k] = s * akp + c * akq;
+        }
+        for (std::size_t k = 0; k < d; ++k) {
+            const double vkp = v[k][p], vkq = v[k][q];
+            v[k][p] = c * vkp - s * vkq;
+            v[k][q] = s * vkp + c * vkq;
+        }
+    }
+
+    std::vector<std::size_t> order(d);
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::stable_sort(order, [&](std::size_t i, std::size_t j) { return a[i][i] > a[j][j]; });
+
+    EigenDecomp out;
+    out.values.reserve(d);
+    out.vectors.reserve(d);
+    for (const std::size_t col : order) {
+        out.values.push_back(std::max(0.0, a[col][col]));
+        std::vector<double> vec(d, 0.0);
+        std::size_t pivot = 0;
+        for (std::size_t j = 0; j < d; ++j) {
+            vec[j] = v[j][col];
+            if (std::abs(vec[j]) > std::abs(vec[pivot])) pivot = j;
+        }
+        if (vec[pivot] < 0)
+            for (double& x : vec) x = -x;
+        out.vectors.push_back(std::move(vec));
+    }
+    return out;
+}
+
+struct KMeansFit {
+    std::vector<int> labels;
+    double sse = std::numeric_limits<double>::infinity();
+    double minShare = 0;
+};
+
+/** 加重ユークリッド k-means++ の 1 試行。 */
+KMeansFit run_kmeans_once(const std::vector<std::vector<double>>& vecs, const std::vector<double>& weights, int k,
+                          SurveyRng& rng) {
+    const std::size_t n = vecs.size();
+    const std::size_t d = vecs.front().size();
     std::vector<std::vector<double>> centroids;
     centroids.reserve(static_cast<std::size_t>(k));
-    // k-means++ (重み付き cosine 距離 = 1 - dot)。
-    centroids.push_back(unit_vecs[rng.index(n)]);
+    centroids.push_back(vecs[rng.index(n)]);
     std::vector<double> dist(n, 0.0);
     for (int c = 1; c < k; ++c) {
         double sum = 0;
         for (std::size_t i = 0; i < n; ++i) {
-            double best_sim = -2.0;
-            for (const auto& mu : centroids) best_sim = std::max(best_sim, dot(unit_vecs[i], mu));
-            dist[i] = std::max(0.0, 1.0 - best_sim);
-            dist[i] = weights[i] * dist[i] * dist[i];
+            double best = std::numeric_limits<double>::infinity();
+            for (const auto& mu : centroids) best = std::min(best, sq_dist(vecs[i], mu));
+            dist[i] = weights[i] * best;
             sum += dist[i];
         }
         if (sum <= 1e-12) {
-            centroids.push_back(unit_vecs[rng.index(n)]);
+            centroids.push_back(vecs[rng.index(n)]);
         } else {
             double pick = rng.unit() * sum;
             std::size_t chosen = n - 1;
@@ -101,20 +163,20 @@ KMeansFit run_spherical_kmeans_once(const std::vector<std::vector<double>>& unit
                     break;
                 }
             }
-            centroids.push_back(unit_vecs[chosen]);
+            centroids.push_back(vecs[chosen]);
         }
     }
 
     std::vector<int> labels(n, 0);
-    for (int iter = 0; iter < 25; ++iter) {
+    for (int iter = 0; iter < 30; ++iter) {
         bool changed = false;
         for (std::size_t i = 0; i < n; ++i) {
             int best = 0;
-            double best_sim = -2.0;
+            double best_d = std::numeric_limits<double>::infinity();
             for (int c = 0; c < k; ++c) {
-                const double sim = dot(unit_vecs[i], centroids[static_cast<std::size_t>(c)]);
-                if (sim > best_sim) {
-                    best_sim = sim;
+                const double dd = sq_dist(vecs[i], centroids[static_cast<std::size_t>(c)]);
+                if (dd < best_d) {
+                    best_d = dd;
                     best = c;
                 }
             }
@@ -128,12 +190,13 @@ KMeansFit run_spherical_kmeans_once(const std::vector<std::vector<double>>& unit
         for (std::size_t i = 0; i < n; ++i) {
             const auto c = static_cast<std::size_t>(labels[i]);
             wsum[c] += weights[i];
-            for (std::size_t j = 0; j < d; ++j) next[c][j] += weights[i] * unit_vecs[i][j];
+            for (std::size_t j = 0; j < d; ++j) next[c][j] += weights[i] * vecs[i][j];
         }
         for (int c = 0; c < k; ++c) {
             const auto cu = static_cast<std::size_t>(c);
-            if (wsum[cu] <= 1e-12 || norm(next[cu]) <= 1e-12) next[cu] = unit_vecs[rng.index(n)];
-            else normalize_unit(next[cu]);
+            if (wsum[cu] <= 1e-12) next[cu] = vecs[rng.index(n)];
+            else
+                for (double& x : next[cu]) x /= wsum[cu];
         }
         centroids = std::move(next);
         if (!changed) break;
@@ -141,39 +204,32 @@ KMeansFit run_spherical_kmeans_once(const std::vector<std::vector<double>>& unit
 
     KMeansFit fit;
     fit.labels = std::move(labels);
-    fit.centroids = std::move(centroids);
-    fit.objective = 0;
+    fit.sse = 0;
     std::vector<double> cw(static_cast<std::size_t>(k), 0.0);
     double total_w = 0;
     for (std::size_t i = 0; i < n; ++i) {
         const auto c = static_cast<std::size_t>(fit.labels[i]);
-        fit.objective += weights[i] * dot(unit_vecs[i], fit.centroids[c]);
+        fit.sse += weights[i] * sq_dist(vecs[i], centroids[c]);
         cw[c] += weights[i];
         total_w += weights[i];
     }
     fit.minShare = total_w > 0 ? (*std::ranges::min_element(cw) / total_w) : 0.0;
-    fit.minCentroidDist = 2.0;
-    for (int a = 0; a < k; ++a)
-        for (int b = a + 1; b < k; ++b)
-            fit.minCentroidDist =
-                std::min(fit.minCentroidDist, std::max(0.0, 1.0 - dot(fit.centroids[static_cast<std::size_t>(a)],
-                                                                      fit.centroids[static_cast<std::size_t>(b)])));
     return fit;
 }
 
-KMeansFit run_spherical_kmeans(const std::vector<std::vector<double>>& unit_vecs, const std::vector<double>& weights, int k,
-                               int restarts, SurveyRng& rng) {
+KMeansFit run_kmeans(const std::vector<std::vector<double>>& vecs, const std::vector<double>& weights, int k, int restarts,
+                     SurveyRng& rng) {
     KMeansFit best;
     for (int r = 0; r < restarts; ++r) {
-        auto cand = run_spherical_kmeans_once(unit_vecs, weights, k, rng);
-        if (cand.objective > best.objective) best = std::move(cand);
+        auto cand = run_kmeans_once(vecs, weights, k, rng);
+        if (cand.sse < best.sse) best = std::move(cand);
     }
     return best;
 }
 
-/** 加重シルエット係数 (use_cosine=true ならコサイン距離、false ならユークリッド距離)。 */
+/** 加重ユークリッド・シルエット係数 (最大 max_sample 件の等間隔サンプルで評価)。 */
 double weighted_silhouette(const std::vector<std::vector<double>>& vecs, const std::vector<double>& weights,
-                           const std::vector<int>& labels, int k, bool use_cosine, std::size_t max_sample = 200) {
+                           const std::vector<int>& labels, int k, std::size_t max_sample = 200) {
     const std::size_t n = vecs.size();
     if (n < 4 || k < 2) return -1.0;
     const std::size_t step = std::max<std::size_t>(1, n / max_sample);
@@ -190,7 +246,7 @@ double weighted_silhouette(const std::vector<std::vector<double>>& vecs, const s
         for (const std::size_t j : sample) {
             if (i == j) continue;
             const auto cj = static_cast<std::size_t>(labels[j]);
-            const double d = use_cosine ? std::max(0.0, 1.0 - dot(vecs[i], vecs[j])) : std::sqrt(sq_dist(vecs[i], vecs[j]));
+            const double d = std::sqrt(sq_dist(vecs[i], vecs[j]));
             sum[cj] += weights[j] * d;
             wcnt[cj] += weights[j];
         }
@@ -210,28 +266,43 @@ double weighted_silhouette(const std::vector<std::vector<double>>& vecs, const s
     return total_w > 1e-12 ? total / total_w : -1.0;
 }
 
-/** 対称半正定値行列の Cholesky 分解 L (Sigma = L L^T)。単峰性多変量正規ヌル生成に使う。 */
-std::vector<std::vector<double>> cholesky(const std::vector<std::vector<double>>& cov) {
-    const std::size_t d = cov.size();
-    std::vector<std::vector<double>> L(d, std::vector<double>(d, 0.0));
-    for (std::size_t i = 0; i < d; ++i) {
-        for (std::size_t j = 0; j <= i; ++j) {
-            double sum = cov[i][j] + (i == j ? 1e-6 : 0.0);
-            for (std::size_t k = 0; k < j; ++k) sum -= L[i][k] * L[j][k];
-            if (i == j) L[i][j] = sum > 1e-12 ? std::sqrt(sum) : 0.0;
-            else L[i][j] = L[j][j] > 1e-12 ? sum / L[j][j] : 0.0;
+/** 元の効用・好み空間で、全クラスタ対の間に実質的な立場の差 (最大軸/施策差 >= 0.8) があるか。 */
+bool clusters_substantively_distinct(const std::vector<std::vector<double>>& raw, const std::vector<double>& weights,
+                                     const std::vector<int>& labels, int k) {
+    const std::size_t dim = raw.front().size();
+    std::vector<std::vector<double>> mean(static_cast<std::size_t>(k), std::vector<double>(dim, 0.0));
+    std::vector<double> wsum(static_cast<std::size_t>(k), 0.0);
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        const auto c = static_cast<std::size_t>(labels[i]);
+        wsum[c] += weights[i];
+        for (std::size_t j = 0; j < dim; ++j) mean[c][j] += weights[i] * raw[i][j];
+    }
+    for (int c = 0; c < k; ++c) {
+        const auto cu = static_cast<std::size_t>(c);
+        if (wsum[cu] <= 1e-12) return false;
+        for (double& x : mean[cu]) x /= wsum[cu];
+    }
+    for (int a = 0; a < k; ++a) {
+        for (int b = a + 1; b < k; ++b) {
+            double max_diff = 0;
+            for (std::size_t j = 0; j < dim; ++j)
+                max_diff = std::max(max_diff, std::abs(mean[static_cast<std::size_t>(a)][j] - mean[static_cast<std::size_t>(b)][j]));
+            if (max_diff < 0.8) return false;
         }
     }
-    return L;
+    return true;
 }
 
 struct OpinionSpace {
-    std::vector<std::vector<double>> raw;
-    std::vector<std::vector<double>> stdVecs;   // 加重標準化 (SVD 用)
-    std::vector<std::vector<double>> rmsVecs;   // 原点 0 保持の RMS スケール (ユークリッド評価・ヌル比較用)
-    std::vector<std::vector<double>> unitVecs;  // 原点 0 保持の単位球面ベクトル (球面 k-means 用)
+    std::vector<std::vector<double>> raw;        // 無標準化の効用・好みベクトル (ノイズ軸を拡大しない)
+    std::vector<double> wmean;
     std::vector<double> weights;
     std::vector<std::string> dimNames;
+    EigenDecomp pca;
+    double totalVariance = 0;
+    /** 信号部分空間の次元数 (1..3) と各回答者の射影座標。 */
+    std::size_t signalDims = 0;
+    std::vector<std::vector<double>> proj;
 };
 
 OpinionSpace build_opinion_space(const Plan& plan, const std::vector<Respondent>& panel) {
@@ -256,35 +327,50 @@ OpinionSpace build_opinion_space(const Plan& plan, const std::vector<Respondent>
     }
     if (total_w <= 1e-12) return {};
 
-    std::vector<double> wmean(dim, 0.0), wsd(dim, 0.0), wrms(dim, 0.0);
+    out.wmean.assign(dim, 0.0);
     for (std::size_t i = 0; i < n; ++i) {
         const double w = out.weights[i] / total_w;
-        for (std::size_t j = 0; j < dim; ++j) {
-            wmean[j] += w * out.raw[i][j];
-            wrms[j] += w * out.raw[i][j] * out.raw[i][j];
-        }
+        for (std::size_t j = 0; j < dim; ++j) out.wmean[j] += w * out.raw[i][j];
     }
-    for (std::size_t j = 0; j < dim; ++j) wrms[j] = std::sqrt(std::max(0.0, wrms[j]));
-    for (std::size_t i = 0; i < n; ++i) {
-        const double w = out.weights[i] / total_w;
-        for (std::size_t j = 0; j < dim; ++j) {
-            const double d = out.raw[i][j] - wmean[j];
-            wsd[j] += w * d * d;
-        }
-    }
-    for (std::size_t j = 0; j < dim; ++j) wsd[j] = std::sqrt(std::max(0.0, wsd[j]));
 
-    out.stdVecs.assign(n, std::vector<double>(dim, 0.0));
-    out.rmsVecs.assign(n, std::vector<double>(dim, 0.0));
-    out.unitVecs.assign(n, std::vector<double>(dim, 0.0));
+    // 無標準化データの加重共分散行列を固有分解することで、割れている軸の分散をノイズ軸で希釈させない。
+    std::vector<std::vector<double>> cov(dim, std::vector<double>(dim, 0.0));
     for (std::size_t i = 0; i < n; ++i) {
-        for (std::size_t j = 0; j < dim; ++j) {
-            out.stdVecs[i][j] = wsd[j] > 1e-12 ? (out.raw[i][j] - wmean[j]) / wsd[j] : 0.0;
-            // 原点 0 (中立) を動かさずにスケールだけを揃えることで、「全員賛成の個人差」を反対極へ反転させない。
-            out.rmsVecs[i][j] = wrms[j] > 1e-6 ? out.raw[i][j] / wrms[j] : 0.0;
+        const double w = out.weights[i] / total_w;
+        for (std::size_t a = 0; a < dim; ++a) {
+            const double da = out.raw[i][a] - out.wmean[a];
+            for (std::size_t b = 0; b <= a; ++b) cov[a][b] += w * da * (out.raw[i][b] - out.wmean[b]);
         }
-        out.unitVecs[i] = out.rmsVecs[i];
-        normalize_unit(out.unitVecs[i]);
+    }
+    for (std::size_t a = 0; a < dim; ++a)
+        for (std::size_t b = a + 1; b < dim; ++b) cov[a][b] = cov[b][a];
+
+    out.pca = jacobi_eigen(std::move(cov));
+    for (double v : out.pca.values) out.totalVariance += v;
+    if (out.totalVariance <= 1e-12) return out;
+
+    // 信号部分空間の次元数 r (1..3) を自動選択: 残余平均の 2.2 倍超かつ第 1 主成分の 12% 以上の固有値のみ残す。
+    const std::size_t max_r = std::min<std::size_t>(3, dim);
+    std::size_t r = 1;
+    const double lam0 = out.pca.values[0];
+    for (std::size_t c = 1; c < max_r; ++c) {
+        const double lam = out.pca.values[c];
+        if (lam < 0.12 * lam0) break;
+        if (c + 1 >= dim) break;
+        double tail_sum = 0;
+        for (std::size_t j = c + 1; j < dim; ++j) tail_sum += out.pca.values[j];
+        const double tail_avg = tail_sum / static_cast<double>(dim - (c + 1));
+        if (tail_avg > 1e-12 && lam > 2.2 * tail_avg) r = c + 1;
+        else break;
+    }
+    out.signalDims = r;
+    out.proj.assign(n, std::vector<double>(r, 0.0));
+    for (std::size_t i = 0; i < n; ++i) {
+        for (std::size_t c = 0; c < r; ++c) {
+            double s = 0;
+            for (std::size_t j = 0; j < dim; ++j) s += (out.raw[i][j] - out.wmean[j]) * out.pca.vectors[c][j];
+            out.proj[i][c] = s;
+        }
     }
     return out;
 }
@@ -296,138 +382,56 @@ struct FactionSelection {
 };
 
 /**
- * 球面 k-means で K = 2..k_max を探索し、単峰性多変量正規ヌル N(mu, Sigma) と比較して
- * 本当に派閥が割れているか (K >= 2) それとも単一集団か (K = 1) を判定する。
+ * 信号部分空間 (r = 1..3) 上の加重 k-means++ (K = 2..5) と、同じ固有値 diag(lambda_0..r-1) を持つ
+ * 単峰性多変量正規ヌル N(0, Lambda_r) のシルエット最大値との Gap を比べ、K = 1..5 を次元に依存せず判定する。
  */
 FactionSelection select_factions(const OpinionSpace& space, std::uint64_t seed, int restarts, int null_trials,
                                  std::size_t max_eval_sample) {
-    const std::size_t n = space.rmsVecs.size();
-    const std::size_t dim = space.rmsVecs.empty() ? 0 : space.rmsVecs.front().size();
+    const std::size_t n = space.proj.size();
+    const std::size_t r = space.signalDims;
     FactionSelection none{1, 0.0, std::vector<int>(n, 0)};
     const int k_max = std::min(5, static_cast<int>(n / 20));
-    if (n < 20 || dim < 2 || k_max < 2) return none;
+    if (n < 20 || r == 0 || k_max < 2) return none;
 
     SurveyRng rng(seed ^ 0xC1A57E21ull);
-    int best_k = 1;
-    double best_cos_sil = -2.0;
-    double best_euc_sil = -2.0;
-    KMeansFit best_fit;
-    for (int k = 2; k <= k_max; ++k) {
-        const auto fit = run_spherical_kmeans(space.unitVecs, space.weights, k, restarts, rng);
-        // 5% 未満の微小クラスタ切り出しや、同じ向きを強弱で割っただけの分割 (重心間距離 < 0.45) は除外する。
-        if (fit.minShare < 0.05 || fit.minCentroidDist < 0.45) continue;
-        const double cos_sil = weighted_silhouette(space.unitVecs, space.weights, fit.labels, k, true, max_eval_sample);
-        if (cos_sil > best_cos_sil) {
-            best_cos_sil = cos_sil;
-            best_euc_sil = weighted_silhouette(space.rmsVecs, space.weights, fit.labels, k, false, max_eval_sample);
-            best_k = k;
-            best_fit = fit;
-        }
-    }
-    // 球面シルエットが 0.45 未満なら派閥分裂とは言えない。
-    if (best_k < 2 || best_cos_sil < 0.45) return none;
-
-    // 同じ平均・共分散を持つ単峰性多変量正規分布 N(mu, Sigma) からヌル標本を作り、
-    // 実データのユークリッドシルエットが単峰性ヌルの最大値を有意に上回るかを検証する。
-    double total_w = 0;
-    for (double w : space.weights) total_w += w;
-    std::vector<double> mu(dim, 0.0);
-    for (std::size_t i = 0; i < n; ++i) {
-        const double w = space.weights[i] / total_w;
-        for (std::size_t j = 0; j < dim; ++j) mu[j] += w * space.rmsVecs[i][j];
-    }
-    std::vector<std::vector<double>> cov(dim, std::vector<double>(dim, 0.0));
-    for (std::size_t i = 0; i < n; ++i) {
-        const double w = space.weights[i] / total_w;
-        for (std::size_t a = 0; a < dim; ++a) {
-            const double da = space.rmsVecs[i][a] - mu[a];
-            for (std::size_t b = 0; b <= a; ++b) cov[a][b] += w * da * (space.rmsVecs[i][b] - mu[b]);
-        }
-    }
-    for (std::size_t a = 0; a < dim; ++a)
-        for (std::size_t b = a + 1; b < dim; ++b) cov[a][b] = cov[b][a];
-    const auto L = cholesky(cov);
-
     const std::size_t null_n = std::min<std::size_t>(n, max_eval_sample);
     const std::vector<double> null_w(null_n, 1.0);
-    double null_euc_max = -1.0;
-    std::vector<double> eps(dim, 0.0);
-    for (int t = 0; t < null_trials; ++t) {
-        std::vector<std::vector<double>> null_rms(null_n, std::vector<double>(dim, 0.0));
-        std::vector<std::vector<double>> null_unit(null_n, std::vector<double>(dim, 0.0));
-        for (std::size_t i = 0; i < null_n; ++i) {
-            for (std::size_t j = 0; j < dim; ++j) eps[j] = rng.normal();
-            for (std::size_t a = 0; a < dim; ++a) {
-                double v = mu[a];
-                for (std::size_t b = 0; b <= a; ++b) v += L[a][b] * eps[b];
-                null_rms[i][a] = v;
-            }
-            null_unit[i] = null_rms[i];
-            normalize_unit(null_unit[i]);
+    std::vector<double> sds(r, 0.0);
+    for (std::size_t c = 0; c < r; ++c) sds[c] = std::sqrt(std::max(0.0, space.pca.values[c]));
+
+    int best_k = 1;
+    double best_gap = -2.0;
+    double best_sil = 0.0;
+    std::vector<int> best_labels;
+    for (int k = 2; k <= k_max; ++k) {
+        const auto fit = run_kmeans(space.proj, space.weights, k, restarts, rng);
+        // 最小構成比 5% 未満の外れ値切り出し、または元空間で立場の差が小さい分割は除外する。
+        if (fit.minShare < 0.05) continue;
+        if (!clusters_substantively_distinct(space.raw, space.weights, fit.labels, k)) continue;
+        const double sil = weighted_silhouette(space.proj, space.weights, fit.labels, k, max_eval_sample);
+
+        double null_max = -1.0;
+        for (int t = 0; t < null_trials; ++t) {
+            std::vector<std::vector<double>> null_proj(null_n, std::vector<double>(r, 0.0));
+            for (std::size_t i = 0; i < null_n; ++i)
+                for (std::size_t c = 0; c < r; ++c) null_proj[i][c] = sds[c] * rng.normal();
+            const auto null_fit = run_kmeans(null_proj, null_w, k, 2, rng);
+            const double null_sil = weighted_silhouette(null_proj, null_w, null_fit.labels, k, max_eval_sample);
+            null_max = std::max(null_max, null_sil);
         }
-        const auto null_fit = run_spherical_kmeans(null_unit, null_w, best_k, 2, rng);
-        const double null_euc = weighted_silhouette(null_rms, null_w, null_fit.labels, best_k, false, max_eval_sample);
-        null_euc_max = std::max(null_euc_max, null_euc);
+
+        const double gap = sil - null_max;
+        if (gap > best_gap) {
+            best_gap = gap;
+            best_sil = sil;
+            best_k = k;
+            best_labels = fit.labels;
+        }
     }
 
-    if (best_euc_sil < null_euc_max + 0.06) return none;
-    return {best_k, best_cos_sil, std::move(best_fit.labels)};
-}
-
-/** べき乗法 + デフレーションによる上位 2 特異ベクトル (V) と特異値二乗 (加重 SVD)。 */
-struct SvdTop2 {
-    std::array<std::vector<double>, 2> v;
-    std::array<double, 2> varianceRatio{};
-};
-
-SvdTop2 top2_svd(std::vector<std::vector<double>> rows, const std::vector<double>& weights) {
-    SvdTop2 out;
-    if (rows.empty() || rows.front().empty()) return out;
-    const std::size_t n = rows.size();
-    const std::size_t d = rows.front().size();
-    double total_w = 0;
-    for (double w : weights) total_w += std::max(0.0, w);
-    if (total_w <= 1e-12) return out;
-    for (std::size_t i = 0; i < n; ++i) {
-        const double sw = std::sqrt(std::max(0.0, weights[i]) / total_w);
-        for (double& x : rows[i]) x *= sw;
-    }
-
-    double total_energy = 0;
-    for (const auto& r : rows) total_energy += dot(r, r);
-    if (total_energy <= 1e-12) return out;
-
-    for (std::size_t comp = 0; comp < 2 && comp < d; ++comp) {
-        std::vector<double> v(d, 0.0);
-        for (std::size_t j = 0; j < d; ++j) v[j] = 1.0 / std::sqrt(static_cast<double>(d)) + 0.01 * static_cast<double>((j + comp) % 7);
-        normalize_unit(v);
-        std::vector<double> u(n, 0.0);
-        for (int iter = 0; iter < 40; ++iter) {
-            for (std::size_t i = 0; i < n; ++i) u[i] = dot(rows[i], v);
-            std::vector<double> next(d, 0.0);
-            for (std::size_t i = 0; i < n; ++i)
-                for (std::size_t j = 0; j < d; ++j) next[j] += u[i] * rows[i][j];
-            if (norm(next) <= 1e-12) break;
-            normalize_unit(next);
-            v = std::move(next);
-        }
-        for (std::size_t i = 0; i < n; ++i) u[i] = dot(rows[i], v);
-        const double sigma2 = dot(u, u);
-        // 符号を決定的に固定 (最大絶対値要素を正にする)。
-        std::size_t pivot = 0;
-        for (std::size_t j = 1; j < d; ++j)
-            if (std::abs(v[j]) > std::abs(v[pivot])) pivot = j;
-        if (v[pivot] < 0) {
-            for (double& x : v) x = -x;
-            for (double& x : u) x = -x;
-        }
-        out.v[comp] = v;
-        out.varianceRatio[comp] = sigma2 / total_energy;
-        // デフレーション: rows -= u * v^T
-        for (std::size_t i = 0; i < n; ++i)
-            for (std::size_t j = 0; j < d; ++j) rows[i][j] -= u[i] * v[j];
-    }
-    return out;
+    // 単峰性多変量正規ヌルの最大シルエットを +0.06 以上上回るときのみ派閥ありとする。
+    if (best_k < 2 || best_gap < 0.06) return none;
+    return {best_k, best_sil, std::move(best_labels)};
 }
 
 } // namespace
@@ -587,8 +591,8 @@ std::vector<InteractionEntry> compute_interaction_matrix(const Plan& plan, const
         }
     }
 
-    // 交互作用列が多いのでやや強めのリッジ (5.0) で多重共線性を抑え、クラスタ頑健 SE で多重比較補正を行う。
-    const auto fit = fit_linear(x, y, cluster, 5.0, sw);
+    // 弱いリッジ (1.0) で多重共線性を抑えつつ縮小バイアスを最小化し、クラスタ頑健 SE で多重比較補正を行う。
+    const auto fit = fit_linear(x, y, cluster, 1.0, sw);
     if (!fit.converged) return {};
     const std::size_t tests = traits * axes;
     // 多重検定 (6 × q 通り) の偽陽性を抑える臨界値 (最低 3.0、Bonferroni 近似)。
@@ -615,7 +619,7 @@ std::vector<InteractionEntry> compute_interaction_matrix(const Plan& plan, const
 
 int detect_faction_count(const Plan& plan, const std::vector<Respondent>& panel, std::uint64_t seed) {
     const auto space = build_opinion_space(plan, panel);
-    if (space.rmsVecs.size() < 20) return 1;
+    if (space.proj.size() < 20 || space.signalDims == 0) return 1;
     return select_factions(space, seed, 2, 3, 150).k;
 }
 
@@ -653,26 +657,24 @@ MultidimResult analyze_multidim(const Plan& plan, const std::vector<Respondent>&
     // 2. 2 軸交互作用マトリクス (回答者軸 × 施策軸)
     out.interactions = compute_interaction_matrix(plan, panel);
 
-    // 3. 回答者の多次元意見ベクトル → 加重 SVD 2D 射影 + 加重球面 k-means (K = 1..5、単峰正規ヌル比較付き)
+    // 3. 無標準化意見ベクトル → 加重 PCA 2D 射影 + 信号部分空間上の加重 k-means (K = 1..5、単峰正規ヌル Gap 比較付き)
     const auto space = build_opinion_space(plan, panel);
-    const std::size_t n = space.rmsVecs.size();
+    const std::size_t n = space.raw.size();
     const std::size_t p_count = plan.policies.size();
     const std::size_t dim = space.dimNames.size();
-    if (n < 10 || dim < 2) return out;
+    if (n < 10 || dim < 2 || space.totalVariance <= 1e-12) return out;
 
-    const auto svd = top2_svd(space.stdVecs, space.weights);
-    out.svdVariance = svd.varianceRatio;
-    for (std::size_t comp = 0; comp < 2; ++comp) {
-        if (svd.v[comp].empty()) continue;
+    for (std::size_t comp = 0; comp < 2 && comp < space.pca.values.size(); ++comp) {
+        out.svdVariance[comp] = space.pca.values[comp] / space.totalVariance;
         std::vector<std::size_t> idx(dim);
         std::iota(idx.begin(), idx.end(), std::size_t{0});
         std::ranges::stable_sort(idx, [&](std::size_t a, std::size_t b) {
-            return std::abs(svd.v[comp][a]) > std::abs(svd.v[comp][b]);
+            return std::abs(space.pca.vectors[comp][a]) > std::abs(space.pca.vectors[comp][b]);
         });
         for (std::size_t m = 0; m < std::min<std::size_t>(3, dim); ++m) out.svdTopAxes[comp].push_back(space.dimNames[idx[m]]);
     }
 
-    const auto sel = select_factions(space, seed, 5, 5, 200);
+    const auto sel = select_factions(space, seed, 5, 7, 200);
     const int best_k = sel.k;
     out.silhouette = sel.silhouette;
 
@@ -692,8 +694,11 @@ MultidimResult analyze_multidim(const Plan& plan, const std::vector<Respondent>&
         cl.count += 1;
         cluster_weight[c] += w;
         seg_weight[c][panel[i].segment] += w;
-        for (std::size_t comp = 0; comp < 2; ++comp)
-            if (!svd.v[comp].empty()) cl.projection[comp] += w * dot(space.stdVecs[i], svd.v[comp]);
+        for (std::size_t comp = 0; comp < 2 && comp < space.pca.vectors.size(); ++comp) {
+            double coord = 0;
+            for (std::size_t j = 0; j < dim; ++j) coord += (space.raw[i][j] - space.wmean[j]) * space.pca.vectors[comp][j];
+            cl.projection[comp] += w * coord;
+        }
         for (std::size_t p = 0; p < p_count; ++p) cl.policyNet[p] += w * side_of_likert(panel[i].answers[p].likert);
     }
     for (int c = 0; c < best_k; ++c) {

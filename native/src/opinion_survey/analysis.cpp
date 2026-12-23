@@ -401,6 +401,9 @@ SurveyResult analyze_survey(const SurveyInput& input) {
         const auto same_n = std::ranges::count(replicas.factionCounts, base_k);
         result.multidim.factionSplitShare = static_cast<double>(split_n) / total_fc;
         result.multidim.clusterKShare = static_cast<double>(same_n) / total_fc;
+        result.multidim.clusterStable =
+            base_k >= 2 ? (result.multidim.factionSplitShare >= 0.5 && result.multidim.clusterKShare >= 0.5)
+                        : (result.multidim.factionSplitShare < 0.5);
     }
 
     for (std::size_t a = 0; a < plan.axes.size(); ++a) {

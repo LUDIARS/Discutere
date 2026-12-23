@@ -80,8 +80,22 @@ TEST_CASE("plan, edit, analyze, export") {
     CHECK(str::contains(report.body, "実在の遊び手ではない"));
     CHECK(!str::contains(report.body, "axis:depth"));
     CHECK(!str::contains(report.body, "person:goal"));
+    CHECK(!str::contains(report.body, "単一の意見分布"));
     CHECK(!str::contains(report.body, "照合はまだしていない"));
     CHECK(!str::contains(json_stringify(result), "天井が深すぎる"));  // 感想の本文は結果に出ない
+
+    // 安定度キーが無い旧 JSON でも余分な「やり直しで派閥あり」句を出さないこと、不安定な派閥は「不安定」と明示すること。
+    Json legacy = result;
+    legacy["multidim"].erase("factionSplitShare");
+    legacy["multidim"].erase("clusterKShare");
+    CHECK(!str::contains(survey_report("t", legacy), "やり直しで派閥あり"));
+
+    Json unstable = result;
+    unstable["multidim"]["factionSplitShare"] = 0.45;
+    unstable["multidim"]["clusterKShare"] = 0.05;
+    unstable["multidim"]["clusters"] = Json::array({{{"id", 0}, {"share", 0.5}, {"count", 200}, {"dominantSegmentLabel", "A"}},
+                                                    {{"id", 1}, {"share", 0.5}, {"count", 200}, {"dominantSegmentLabel", "B"}}});
+    CHECK(str::contains(survey_report("t", unstable), "不安定"));
 }
 
 TEST_CASE("without real voices the report says it is unchecked") {
