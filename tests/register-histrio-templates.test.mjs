@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -86,4 +88,71 @@ test("--survey registers the respondent types with the experience engine", async
   })));
   assert.ok(templates.every(({ id }) => id.startsWith("tpl-survey-")));
   await assert.rejects(run(process.execPath, [script, "--other"], { env: { HISTRIO_URL: "http://127.0.0.1:1" } }));
+});
+
+// 写しと型を書き換えて試すため、スクリプトとデータを一時フォルダへ置いて動かす。
+async function sandbox(use) {
+  const root = await mkdtemp(join(tmpdir(), "histrio-survey-"));
+  try {
+    await mkdir(join(root, "scripts"));
+    await mkdir(join(root, "data/opinion-survey"), { recursive: true });
+    for (const file of ["scripts/register-histrio-templates.mjs", "scripts/snapshot-histrio-survey-personas.mjs",
+      "data/opinion-survey/persona-templates.json", "data/opinion-survey/histrio-experience.json"])
+      await copyFile(fileURLToPath(new URL(`../${file}`, import.meta.url)), join(root, file));
+    await use(root);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+test("--survey refuses types that are not players", async () => {
+  await sandbox(async (root) => {
+    const path = join(root, "data/opinion-survey/persona-templates.json");
+    const { standpoint, ...catalog } = JSON.parse(await readFile(path, "utf8"));
+    assert.equal(standpoint, "player");
+    await writeFile(path, JSON.stringify(catalog));
+    await assert.rejects(run(process.execPath, [join(root, "scripts/register-histrio-templates.mjs"), "--survey"],
+      { env: { HISTRIO_URL: "http://127.0.0.1:1" } }), /遊び手/);
+  });
+});
+
+test("the snapshot is written only from a complete player catalog", async () => {
+  await sandbox(async (root) => {
+    const copy = join(root, "data/opinion-survey/histrio-experience.json");
+    const before = await readFile(copy, "utf8");
+    const { version, standpoint, concerns, personas } = JSON.parse(before);
+    let served = { version, concerns }, stance = standpoint;
+    const server = createServer((request, response) => {
+      const { pathname } = new URL(request.url, "http://localhost");
+      const persona = personas.find(({ id }) => pathname === `/v1/personas/${id}/profile`);
+      const body = persona
+        ? { opinion_engine: "experience", constitution: { standpoint: stance, catalog_version: version, ...persona } }
+        : pathname === "/v1/concerns/player" ? served : null;
+      response.writeHead(body ? 200 : 404, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const snapshot = () => run(process.execPath, [join(root, "scripts/snapshot-histrio-survey-personas.mjs")],
+      { env: { HISTRIO_URL: "http://127.0.0.1:" + server.address().port }, timeout: 25_000 });
+    try {
+      const { meaning, ...unexplained } = concerns[0];
+      assert.ok(meaning);
+      for (const broken of [[], [...concerns, concerns[0]], [unexplained, ...concerns.slice(1)]]) {
+        served = { version, concerns: broken };
+        await assert.rejects(snapshot(), /関心の一覧/);
+      }
+      served = { version, concerns };
+      stance = undefined;
+      await assert.rejects(snapshot(), /登録し直してください/);
+      stance = "player";
+      served = { version: "other", concerns };
+      await assert.rejects(snapshot(), /登録し直してください/);
+      assert.equal(await readFile(copy, "utf8"), before);
+      served = { version, concerns };
+      await writeFile(copy, "{}");
+      await snapshot();
+      assert.equal(await readFile(copy, "utf8"), before);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
 });

@@ -202,12 +202,27 @@ TEST_CASE("every respondent carries both a script and lived experiences") {
 }
 
 TEST_CASE("a copy of maker personas is refused") {
-    CHECK_THROWS(parse_concerns({{"version", "concerns-2026-12-22.1"}, {"personas", Json::array()}}));
+    Json copy{{"standpoint", "player"}, {"concerns", {{{"id", "fairness"}, {"label", "公平"}, {"meaning", "説明"}}}}};
+    CHECK_EQ(parse_concerns(copy).size(), 1u);
+    copy["standpoint"] = "maker";
+    CHECK_THROWS(parse_concerns(copy));
+    copy.erase("standpoint");
+    CHECK_THROWS(parse_concerns(copy));
+}
+
+TEST_CASE("a broken concern list is refused") {
+    const Json good{{"id", "fairness"}, {"label", "公平"}, {"meaning", "説明"}};
+    Json unexplained = good;
+    unexplained.erase("meaning");
+    for (const auto& concerns : {Json::array(), Json::array({good, good}), Json::array({unexplained})})
+        CHECK_THROWS(parse_concerns({{"standpoint", "player"}, {"concerns", concerns}}));
 }
 
 TEST_CASE("live personas come from Histrio, and one missing type falls back as a whole") {
     auto router = std::make_shared<http::Router>();
-    std::atomic<bool> missing{false}, makers{false};
+    std::atomic<bool> missing{false};
+    enum class Concerns { Same, Makers, Renamed, Reordered };
+    std::atomic<Concerns> served{Concerns::Same};
     router->get("/v1/script-patterns", [](http::Request&) {
         auto bundled = parse_json_or_throw(*fs::read_file(repo_root() + "/data/opinion-survey/histrio-patterns.json", 1u << 18));
         for (auto& p : bundled["patterns"]) {
@@ -223,7 +238,9 @@ TEST_CASE("live personas come from Histrio, and one missing type falls back as a
         if (missing && id == "tpl-survey-07") return http::Response::json({{"error", "none"}}, 404);
         Json concerns = Json::array();
         for (const auto& c : load_concerns(repo_root())) concerns.push_back({{"id", c.id}, {"seek", 0.5}, {"guard", 0.2}});
-        if (makers) concerns.erase(concerns.begin() + 8, concerns.end());  // 遊び手の 5 つが無い、作り手の人格。
+        if (served == Concerns::Makers) concerns.erase(concerns.begin() + 8, concerns.end());  // 遊び手の 5 つが無い、作り手の人格。
+        if (served == Concerns::Renamed) concerns.back()["id"] = "renamed";
+        if (served == Concerns::Reordered) std::swap(concerns.front(), concerns.back());
         return http::Response::json({{"id", id}, {"namespace", "di"}, {"script_pattern_id", "until"}, {"script_pattern_version", "live-1"},
                                      {"opinion_engine", "experience"},
                                      {"constitution", {{"catalog_version", "concerns-live"}, {"rigidity", 0.4},
@@ -242,10 +259,12 @@ TEST_CASE("live personas come from Histrio, and one missing type falls back as a
     CHECK_EQ(partial.experienceSource, std::string("bundled"));
     CHECK(str::contains(partial.note, "tpl-survey-07"));
     missing = false;
-    makers = true;
-    const auto old = load_personas(histrio, repo_root());
-    CHECK_EQ(old.experienceSource, std::string("bundled"));
-    CHECK(str::contains(old.note, "遊び手の関心の一覧と合いません"));
+    for (const auto other : {Concerns::Makers, Concerns::Renamed, Concerns::Reordered}) {
+        served = other;
+        const auto old = load_personas(histrio, repo_root());
+        CHECK_EQ(old.experienceSource, std::string("bundled"));
+        CHECK(str::contains(old.note, "遊び手の関心の一覧と合いません"));
+    }
 }
 
 TEST_CASE("concerns turn into axis preferences only through the stakes of that axis") {

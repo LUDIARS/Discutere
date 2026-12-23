@@ -134,7 +134,9 @@ std::vector<ConcernInfo> parse_concerns(const Json& document) {
     std::vector<ConcernInfo> out;
     for (const auto& entry : json_array(document, "concerns")) {
         ConcernInfo concern{json_string(entry, "id"), json_string(entry, "label"), json_string(entry, "meaning")};
-        if (concern.id.empty() || concern.label.empty() || concern.meaning.empty()) throw std::runtime_error("関心の一覧の形が不正です");
+        const bool repeated = std::ranges::find(out, concern.id, &ConcernInfo::id) != out.end();
+        if (concern.id.empty() || concern.label.empty() || concern.meaning.empty() || repeated)
+            throw std::runtime_error("関心の一覧の形が不正です");
         out.push_back(std::move(concern));
     }
     if (out.empty()) throw std::runtime_error("関心の一覧がありません");
@@ -179,7 +181,7 @@ PersonaLoad load_personas(const integrations::HistrioClient& histrio, const std:
         for (const auto& entry : entries) {
             const auto id = json_string(entry, "id");
             const auto reply = histrio.profile(id);
-            // 指示文は写しの関心の一覧から作る。作り手のまま登録された型や、一覧の違う版は、関心が届かないので使わない。
+            // 指示文は写しの関心の一覧から作る。作り手のまま登録された型や、関心の並びが違う版は、関心が届かないので使わない。
             const bool same = reply.value && std::ranges::equal(reply.value->concerns, known, {}, &integrations::HistrioConcern::id, &ConcernInfo::id);
             if (!same) {
                 // 1 体でも欠けたら、版の違う人格を混ぜないよう全員を写しにする。

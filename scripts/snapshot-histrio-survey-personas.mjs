@@ -15,6 +15,10 @@ async function read(path) {
 
 const catalog = await read(`/v1/concerns/${standpoint}`);
 const concerns = catalog.concerns.map(({ id, label, meaning }) => ({ id, label, meaning }));
+// サーバはこの写しを必ず読む。欠けた写しで調査が止まらないよう、書く前に止める。
+if (concerns.length === 0 || new Set(concerns.map(({ id }) => id)).size !== concerns.length ||
+    !concerns.every((concern) => Object.values(concern).every((value) => typeof value === "string" && value.trim())))
+  throw new Error("関心の一覧に、欠けた項目または重複があります");
 const ids = JSON.stringify(concerns.map(({ id }) => id));
 const personas = [];
 for (const { id, name } of templates) {
