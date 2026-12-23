@@ -1,0 +1,403 @@
+#include "opinion_survey/analysis.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <numeric>
+#include <stdexcept>
+#include <tuple>
+
+#include "opinion_survey/respondent_axes.hpp"
+#include "opinion_survey/sampling.hpp"
+
+namespace di::opinion_survey {
+namespace {
+
+Interval interval(const std::vector<double>& values) { return {median(values), quantile(values, 0.05), quantile(values, 0.95)}; }
+
+/** total を渡すと、数えられなかった回も分母に入れる (1〜2 回だけの一致を「そろった」と言わないため)。 */
+double sign_share(const std::vector<double>& values, std::size_t total = 0) {
+    if (values.empty()) return 0;
+    const double mid = median(values);
+    const auto same = std::ranges::count_if(values, [&](double v) { return v * mid > 0; });
+    return static_cast<double>(same) / static_cast<double>(std::max(total, values.size()));
+}
+
+int side_of(const Answer& answer) { return answer.likert >= 4 ? 1 : answer.likert <= 2 ? -1 : 0; }
+
+/** 1 施策の回答の集計。 */
+struct Tally {
+    double support = 0, neutral = 0, against = 0, strongAgainst = 0;
+    std::vector<std::optional<double>> thresholds;
+    double net() const { return support - against; }
+};
+
+Tally tally(const std::vector<Respondent>& panel, std::size_t policy) {
+    Tally t;
+    for (const auto& r : panel) {
+        const auto& answer = r.answers[policy];
+        if (answer.likert >= 4) t.support += 1;
+        else if (answer.likert <= 2) t.against += 1;
+        else t.neutral += 1;
+        if (answer.likert == 1) t.strongAgainst += 1;
+        t.thresholds.push_back(answer.threshold);
+    }
+    const auto n = static_cast<double>(panel.size());
+    for (double* v : {&t.support, &t.neutral, &t.against, &t.strongAgainst}) *v /= n;
+    return t;
+}
+
+double satisfied_share(const std::vector<Respondent>& panel) {
+    const auto n = std::ranges::count_if(panel, [](const Respondent& r) { return r.statusQuoLikert >= 4; });
+    return static_cast<double>(n) / static_cast<double>(panel.size());
+}
+
+/** 施策と無関係な「新しさ志向」で 5 等分し、層ごとの 賛成 - 反対 を出す。 */
+std::array<double, BANDS> net_by_band(const std::vector<Respondent>& panel, std::size_t policy) {
+    std::vector<std::size_t> order(panel.size());
+    std::iota(order.begin(), order.end(), std::size_t{0});
+    std::ranges::stable_sort(order, [&](std::size_t a, std::size_t b) {
+        return panel[a].traits[NOVELTY_AXIS] > panel[b].traits[NOVELTY_AXIS];
+    });
+    std::array<double, BANDS> net{};
+    std::array<double, BANDS> count{};
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const auto band = i * BANDS / order.size();
+        net[band] += side_of(panel[order[i]].answers[policy]);
+        count[band] += 1;
+    }
+    for (std::size_t b = 0; b < BANDS; ++b)
+        if (count[b] > 0) net[b] /= count[b];
+    return net;
+}
+
+std::vector<double> axis_effects(const Plan& plan, const std::vector<Respondent>& panel) {
+    const auto data = build_regressors(plan, panel);
+    const auto fit = fit_logistic(data.x, data.approve, data.cluster);
+    std::vector<double> out(plan.axes.size(), 0.0);
+    if (fit.converged)
+        for (std::size_t a = 0; a < out.size(); ++a) out[a] = fit.ame[a + 1];
+    return out;
+}
+
+/** 揺らしたやり直しの集計。[施策][回] で持つ。 */
+struct Replicas {
+    std::vector<std::vector<double>> support, neutral, against, strongAgainst, net, reach, best;
+    std::vector<std::array<std::vector<double>, ADOPTER_GROUPS>> groups;
+    std::vector<std::vector<DiffusionShape>> shapes;
+    /** [軸][回] */
+    std::vector<std::vector<double>> effects, wantsHigh;
+    /** [軸][セグメント][回] / [施策][セグメント][回] */
+    std::vector<std::vector<std::vector<double>>> segmentEffects, segmentNets;
+    std::vector<double> satisfied;
+};
+
+Replicas replicate(const Plan& plan, const Population& population, const SurveyOptions& options) {
+    const auto policies = plan.policies.size();
+    Replicas out;
+    for (auto* field : {&out.support, &out.neutral, &out.against, &out.strongAgainst, &out.net, &out.reach, &out.best})
+        field->resize(policies);
+    out.groups.resize(policies);
+    out.shapes.resize(policies);
+    out.effects.resize(plan.axes.size());
+    out.wantsHigh.resize(plan.axes.size());
+    out.segmentEffects.assign(plan.axes.size(), std::vector<std::vector<double>>(plan.segments.size()));
+    out.segmentNets.assign(policies, std::vector<std::vector<double>>(plan.segments.size()));
+    SurveyRng rng(options.seed ^ 0xA5A5A5A5A5A5A5A5ull);
+    for (int i = 0; i < options.replications; ++i) {
+        const auto shaken = perturb(plan, options.model, options.perturbation, rng);
+        const auto panel = run_survey(shaken.plan, population, shaken.model, options.replicationRespondents,
+                                      options.randomProfiles, rng.next());
+        std::vector<double> nets;
+        for (std::size_t p = 0; p < policies; ++p) {
+            const auto t = tally(panel, p);
+            const auto d = analyze_diffusion(t.thresholds);
+            out.support[p].push_back(t.support);
+            out.neutral[p].push_back(t.neutral);
+            out.against[p].push_back(t.against);
+            out.strongAgainst[p].push_back(t.strongAgainst);
+            out.net[p].push_back(t.net());
+            out.reach[p].push_back(d.reach);
+            out.shapes[p].push_back(d.shape);
+            for (std::size_t g = 0; g < ADOPTER_GROUPS; ++g) out.groups[p][g].push_back(d.groups[g]);
+            nets.push_back(t.net());
+            std::vector<double> net(plan.segments.size(), 0.0), people(plan.segments.size(), 0.0);
+            for (const auto& r : panel) {
+                net[r.segment] += side_of(r.answers[p]);
+                people[r.segment] += 1;
+            }
+            for (std::size_t s = 0; s < net.size(); ++s)
+                if (people[s] > 0) out.segmentNets[p][s].push_back(net[s] / people[s]);
+        }
+        const auto best = static_cast<std::size_t>(std::ranges::max_element(nets) - nets.begin());
+        for (std::size_t p = 0; p < policies; ++p) out.best[p].push_back(p == best ? 1 : 0);
+        const auto effects = axis_effects(shaken.plan, panel);
+        for (std::size_t a = 0; a < effects.size(); ++a) {
+            out.effects[a].push_back(effects[a]);
+            const auto high = std::ranges::count_if(panel, [&](const Respondent& r) { return r.preference[a] > 0; });
+            out.wantsHigh[a].push_back(static_cast<double>(high) / static_cast<double>(panel.size()));
+        }
+        for (std::size_t s = 0; s < plan.segments.size(); ++s) {
+            // 層ごとの行は少ないので、分離しても止まらない線形確率モデルで読む。人が少なすぎる回は数えない。
+            const auto part = build_regressors(shaken.plan, panel, s);
+            if (part.x.rows < 5 * part.x.cols) continue;
+            const auto fit = fit_linear(part.x, part.approve, part.cluster);
+            if (!fit.converged) continue;
+            for (std::size_t a = 0; a < plan.axes.size(); ++a) out.segmentEffects[a][s].push_back(fit.beta[a + 1]);
+        }
+        out.satisfied.push_back(satisfied_share(panel));
+    }
+    return out;
+}
+
+double mean(const std::vector<double>& values) {
+    return values.empty() ? 0 : std::accumulate(values.begin(), values.end(), 0.0) / static_cast<double>(values.size());
+}
+
+std::vector<ReasonCount> count_reasons(const std::vector<Respondent>& panel, std::size_t policy) {
+    std::map<std::tuple<int, int, std::size_t>, ReasonCount> counts;
+    std::map<std::tuple<int, int, std::size_t>, double> clearest;
+    for (const auto& r : panel) {
+        const auto& answer = r.answers[policy];
+        const int side = side_of(answer);
+        if (answer.top.amount == 0) continue;
+        const std::tuple key{side, static_cast<int>(answer.top.kind), answer.top.index};
+        auto& entry = counts[key];
+        entry.side = side;
+        entry.kind = answer.top.kind;
+        entry.index = answer.top.index;
+        ++entry.count;
+        // 代表は、向きと理由の向きがそろっていて最もはっきりした人にする。
+        const double clear = side == 0 ? -std::abs(answer.utility) : side * answer.top.amount;
+        if (entry.count == 1 || clear > clearest[key]) {
+            clearest[key] = clear;
+            entry.respondent = r.id;
+        }
+    }
+    std::vector<ReasonCount> out;
+    for (const auto& [key, entry] : counts) out.push_back(entry);
+    std::ranges::stable_sort(out, [](const ReasonCount& a, const ReasonCount& b) { return a.count > b.count; });
+    return out;
+}
+
+Verdict judge(const DirectionResult& d) {
+    bool up = false, down = false;
+    for (std::size_t s = 0; s < d.bySegment.size(); ++s) {
+        if (!clear_side(d.bySegment[s], d.segmentSignShare[s])) continue;
+        (d.bySegment[s].mid > 0 ? up : down) = true;
+    }
+    if (d.signShare < SURE || !d.linearAgrees) return up && down ? Verdict::split : Verdict::undecided;
+    if (d.check.status == RealityStatus::mismatch) return Verdict::contradicted;
+    if (d.atEnd) return Verdict::kept;
+    const double size = std::abs(d.effect.mid);
+    return size >= 0.10 ? Verdict::strong : size >= 0.05 ? Verdict::medium : Verdict::weak;
+}
+
+std::string judge_chasm(double share) { return share >= 0.8 ? "yes" : share <= 0.2 ? "no" : "undecided"; }
+
+std::vector<Ablation> ablate(const Plan& plan, const Population& population, const SurveyOptions& options,
+                             const std::vector<Respondent>& base) {
+    const auto base_effects = axis_effects(plan, base);
+    std::vector<Ablation> out;
+    const auto measure = [&](std::string id, std::string label, const Plan& p, const Population& pop, const ModelParams& model) {
+        const auto panel = run_survey(p, pop, model, options.respondents, options.randomProfiles, options.seed);
+        Ablation a{std::move(id), std::move(label), {}, {}, 0};
+        double changed = 0;
+        for (std::size_t r = 0; r < panel.size(); ++r)
+            for (std::size_t i = 0; i < p.policies.size(); ++i)
+                changed += side_of(panel[r].answers[i]) != side_of(base[r].answers[i]) ? 1 : 0;
+        a.answersChanged = changed / static_cast<double>(panel.size() * p.policies.size());
+        for (std::size_t i = 0; i < p.policies.size(); ++i) a.netChange.push_back(tally(panel, i).net() - tally(base, i).net());
+        const auto effects = axis_effects(p, panel);
+        for (std::size_t i = 0; i < effects.size(); ++i) a.effectChange.push_back(effects[i] - base_effects[i]);
+        out.push_back(std::move(a));
+    };
+
+    Plan no_rules = plan;
+    for (auto& row : no_rules.rules)
+        for (auto& cell : row) cell.pull = 0;
+    measure("rules", "LLM の経験則", no_rules, population, options.model);
+    ModelParams no_persona = options.model;
+    no_persona.personaWeight = 0;
+    no_persona.concernShare = 0;
+    measure("personas", "Histrio の人格", plan, population, no_persona);
+    if (!population.impressions.empty()) {
+        Population no_voices = population;
+        no_voices.impressions.clear();
+        measure("impressions", "感想のばらつき", plan, no_voices, options.model);
+    }
+    ModelParams no_side = options.model;
+    no_side.sideEffectScale = 0;
+    measure("side_effects", "副作用の見積もり", plan, population, no_side);
+    return out;
+}
+
+} // namespace
+
+bool clear_side(const Interval& value, double sign_share) { return sign_share >= SURE && std::abs(value.mid) >= 0.05; }
+
+std::string_view verdict_id(Verdict verdict) {
+    switch (verdict) {
+    case Verdict::strong: return "strong";
+    case Verdict::medium: return "medium";
+    case Verdict::weak: return "weak";
+    case Verdict::split: return "split";
+    case Verdict::kept: return "kept";
+    case Verdict::undecided: return "undecided";
+    case Verdict::contradicted: return "contradicted";
+    }
+    return "undecided";
+}
+
+std::string_view verdict_label(Verdict verdict) {
+    switch (verdict) {
+    case Verdict::strong: return "強い";
+    case Verdict::medium: return "中くらい";
+    case Verdict::weak: return "弱い";
+    case Verdict::split: return "層で割れる";
+    case Verdict::kept: return "今のままを支持";
+    case Verdict::undecided: return "判定不能";
+    case Verdict::contradicted: return "保留 (実際の感想と逆)";
+    }
+    return "";
+}
+
+std::vector<std::string> regressor_names(const Plan& plan) {
+    std::vector<std::string> names{"intercept"};
+    for (const auto& axis : plan.axes) names.push_back("axis:" + axis.id);
+    names.emplace_back("change");
+    for (const auto& axis : RESPONDENT_AXES) names.push_back("person:" + std::string(axis.id));
+    return names;
+}
+
+Regressors build_regressors(const Plan& plan, const std::vector<Respondent>& panel, std::optional<std::size_t> segment) {
+    const std::size_t axes = plan.axes.size();
+    std::size_t rows = 0;
+    const auto wanted = [&](const Respondent& r) { return !segment || r.segment == *segment; };
+    for (const auto& r : panel)
+        if (wanted(r)) rows += static_cast<std::size_t>(std::ranges::count_if(r.answers, [](const Answer& a) { return !a.policy; }));
+    Regressors out;
+    out.x = Matrix(rows, 1 + axes + 1 + RESPONDENT_AXES.size());
+    // どの軸も端にいて片側にしか動けないと、変化量は軸の列の足し合わせになり、分けて推定できない。そのときは列を空にする。
+    const bool separable = std::ranges::any_of(plan.axes, [](const PolicyAxis& a) { return std::abs(a.statusQuo) < AT_END; });
+    std::size_t row = 0;
+    for (const auto& r : panel) {
+        if (!wanted(r)) continue;
+        for (const auto& answer : r.answers) {
+            if (answer.policy) continue;
+            out.x.at(row, 0) = 1;
+            double change = 0;
+            for (std::size_t a = 0; a < axes; ++a) {
+                const double moved = answer.levels[a] - plan.axes[a].statusQuo;
+                out.x.at(row, 1 + a) = moved;
+                change += std::abs(moved);
+            }
+            if (separable) out.x.at(row, 1 + axes) = change / static_cast<double>(axes);
+            for (std::size_t t = 0; t < RESPONDENT_AXES.size(); ++t) out.x.at(row, 2 + axes + t) = r.traits[t];
+            out.approve.push_back(answer.likert >= 4 ? 1 : 0);
+            out.score.push_back(answer.likert);
+            out.cluster.push_back(r.id);
+            ++row;
+        }
+    }
+    return out;
+}
+
+SurveyResult analyze_survey(const SurveyInput& input) {
+    const auto& o = input.options;
+    if (auto problem = plan_problem(input.plan); !problem.empty()) throw std::invalid_argument(problem);
+    if (o.respondents < 100 || o.respondents > 5000 || o.replications < 20 || o.replications > 500 ||
+        o.replicationRespondents < 100 || o.replicationRespondents > 5000 || o.randomProfiles < 2 || o.randomProfiles > 20)
+        throw std::invalid_argument("回答者数かやり直しの回数が範囲外です");
+
+    SurveyResult result;
+    result.materialVoices = static_cast<int>(input.material.size());
+    result.holdoutVoices = static_cast<int>(input.holdout.size());
+    result.blended = blend_material(input.plan, input.material);
+    const Plan& plan = result.blended;
+    const Population population{input.personas, input.material};
+
+    result.panel = run_survey(plan, population, o.model, o.respondents, o.randomProfiles, o.seed);
+    const auto& panel = result.panel;
+    const auto replicas = replicate(plan, population, o);
+
+    const auto data = build_regressors(plan, panel);
+    const auto logistic = fit_logistic(data.x, data.approve, data.cluster);
+    const auto linear = fit_linear(data.x, data.score, data.cluster);
+    result.fit = {data.x.rows, logistic.r2, linear.r2, regressor_names(plan), logistic.beta, logistic.se};
+    result.satisfied = interval(replicas.satisfied);
+
+    for (std::size_t a = 0; a < plan.axes.size(); ++a) {
+        DirectionResult d;
+        d.axis = a;
+        d.effect = interval(replicas.effects[a]);
+        d.signShare = sign_share(replicas.effects[a]);
+        d.linearAgrees = linear.converged && linear.beta[a + 1] * d.effect.mid > 0;
+        for (const auto& effects : replicas.segmentEffects[a]) {
+            d.bySegment.push_back(interval(effects));
+            d.segmentSignShare.push_back(sign_share(effects, static_cast<std::size_t>(o.replications)));
+        }
+        d.check = check_axis(input.holdout, a, median(replicas.wantsHigh[a]));
+        d.atEnd = plan.axes[a].statusQuo * (d.effect.mid >= 0 ? 1 : -1) >= AT_END;
+        d.verdict = judge(d);
+        result.directions.push_back(std::move(d));
+    }
+
+    ModelParams strict = o.model, optimistic = o.model;
+    strict.sideEffectScale *= 1.5;
+    strict.changeCost *= 1.5;
+    optimistic.sideEffectScale *= 0.5;
+    optimistic.changeCost *= 0.5;
+    const auto strict_panel = run_survey(plan, population, strict, o.respondents, o.randomProfiles, o.seed);
+    const auto optimistic_panel = run_survey(plan, population, optimistic, o.respondents, o.randomProfiles, o.seed);
+
+    for (std::size_t p = 0; p < plan.policies.size(); ++p) {
+        PolicyResult r;
+        r.policy = p;
+        r.support = interval(replicas.support[p]);
+        r.neutral = interval(replicas.neutral[p]);
+        r.against = interval(replicas.against[p]);
+        r.strongAgainst = interval(replicas.strongAgainst[p]);
+        r.signShare = sign_share(replicas.net[p]);
+        r.bestShare = mean(replicas.best[p]);
+        double loud = 0, loud_against = 0;
+        for (const auto& person : panel) {
+            if (person.traits[INVOLVEMENT_AXIS] < 0.3) continue;
+            loud += 1;
+            if (person.answers[p].likert == 1) loud_against += 1;
+        }
+        r.loudStrongAgainst = loud > 0 ? loud_against / loud : 0;
+        for (const auto& nets : replicas.segmentNets[p]) {
+            r.netBySegment.push_back(interval(nets));
+            r.segmentSignShare.push_back(sign_share(nets, static_cast<std::size_t>(o.replications)));
+        }
+        r.netByBand = net_by_band(panel, p);
+        r.bandSlope = theil_sen({r.netByBand.begin(), r.netByBand.end()});
+        SupportShape shape{r.netByBand, r.support.mid, r.against.mid, false, false, r.signShare};
+        for (std::size_t s = 0; s < r.netBySegment.size(); ++s)
+            if (clear_side(r.netBySegment[s], r.segmentSignShare[s])) (r.netBySegment[s].mid > 0 ? shape.segmentFor : shape.segmentAgainst) = true;
+        r.pattern = classify_support(shape);
+        r.strictNet = tally(strict_panel, p).net();
+        r.optimisticNet = tally(optimistic_panel, p).net();
+        r.diffusion = analyze_diffusion(tally(panel, p).thresholds);
+        for (std::size_t g = 0; g < ADOPTER_GROUPS; ++g) r.groups[g] = interval(replicas.groups[p][g]);
+        r.reach = interval(replicas.reach[p]);
+        const auto& shapes = replicas.shapes[p];
+        const auto share_of = [&](DiffusionShape candidate) {
+            return static_cast<double>(std::ranges::count(shapes, candidate)) / static_cast<double>(shapes.size());
+        };
+        // 形は 1 回の計算ではなく、やり直しでいちばん多く出たものを見せる。
+        r.shape = r.diffusion.shape;
+        for (const auto candidate : shapes)
+            if (share_of(candidate) > share_of(r.shape)) r.shape = candidate;
+        r.shapeShare = share_of(r.shape);
+        r.chasmShare = share_of(DiffusionShape::chasm);
+        r.chasm = judge_chasm(r.chasmShare);
+        r.reasons = count_reasons(panel, p);
+        result.policies.push_back(std::move(r));
+    }
+    result.ablations = ablate(plan, population, o, panel);
+    return result;
+}
+
+} // namespace di::opinion_survey

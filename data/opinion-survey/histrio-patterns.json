@@ -1,0 +1,73 @@
+{
+  "version": "seed-2026-11-24.1",
+  "source": "Histrio data/script-patterns.json (main 20b24fd) の写し。Histrio に接続できないときだけ使う",
+  "axes": ["support", "act", "engage", "certainty", "focus"],
+  "patterns": [
+    {
+      "id": "until",
+      "label": "〜するまでは",
+      "base": [0, 0, 0.1, 0, 0.1],
+      "reactions": {
+        "proposal": [0, -0.35, 0, 0, 0],
+        "agreement": [0, -0.3, 0, -0.2, 0],
+        "risk": [0, -0.3, 0, 0, 0],
+        "precedent": [0, 0, 0, 0.3, 0],
+        "condition": [0, -0.55, 0, 0, 0]
+      }
+    },
+    {
+      "id": "after",
+      "label": "〜した後で",
+      "base": [0, 0, 0.1, 0, 0.1],
+      "reactions": {
+        "agreement": [0, 0, 0, -0.3, 0],
+        "risk": [0, 0, 0.35, 0, 0],
+        "success": [0, 0, 0.35, -0.4, 0]
+      }
+    },
+    {
+      "id": "never",
+      "label": "決して",
+      "base": [0, 0, 0.1, 0, 0.1],
+      "reactions": {
+        "proposal": [-0.55, 0, 0, 0, 0],
+        "agreement": [-0.25, 0, 0, 0, 0],
+        "risk": [0.25, 0, 0, 0, 0],
+        "precedent": [0.3, 0, 0, 0, 0],
+        "condition": [0, -0.25, 0, 0, 0]
+      }
+    },
+    {
+      "id": "always",
+      "label": "いつも",
+      "base": [0, 0, 0.1, 0, 0.1],
+      "reactions": {
+        "proposal": [-0.3, 0, 0, 0, 0],
+        "success": [0, 0, 0, 0.25, 0],
+        "precedent": [0.5, 0, 0, 0.35, 0]
+      }
+    },
+    {
+      "id": "almost",
+      "label": "もう少しで",
+      "base": [0, 0, 0.1, 0, 0.1],
+      "reactions": {
+        "proposal": [0, 0, 0.25, 0, 0],
+        "agreement": [0, -0.3, 0, 0, 0],
+        "risk": [0, 0, 0.3, 0, 0],
+        "success": [0, -0.35, 0, -0.3, 0],
+        "condition": [0, 0, 0.35, 0, 0]
+      }
+    },
+    {
+      "id": "open_ended",
+      "label": "結末のない",
+      "base": [0, 0, 0.1, 0, 0.1],
+      "reactions": {
+        "proposal": [0, 0, 0.3, 0, 0],
+        "success": [0, 0.35, 0.55, 0, 0],
+        "condition": [0, 0, 0.25, 0, 0]
+      }
+    }
+  ]
+}

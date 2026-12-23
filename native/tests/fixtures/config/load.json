@@ -19,6 +19,11 @@
         "host": "127.0.0.1",
         "frontendUrl": "http://localhost:5174"
       },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
+      },
       "flow": {
         "rounds": 3,
         "turnsPerRound": 6,
@@ -343,6 +348,11 @@
         "host": "127.0.0.1",
         "frontendUrl": "http://localhost:5174"
       },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
+      },
       "flow": {
         "rounds": 10,
         "turnsPerRound": 6,
@@ -640,6 +650,11 @@
         "port": 4010,
         "host": "0.0.0.0",
         "frontendUrl": "http://localhost:5174"
+      },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
       },
       "flow": {
         "rounds": 5,
@@ -971,6 +986,11 @@
         "host": "0.0.0.0",
         "frontendUrl": "http://localhost:5174"
       },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
+      },
       "flow": {
         "rounds": 5,
         "turnsPerRound": 2.5,
@@ -1292,6 +1312,11 @@
         "host": "127.0.0.1",
         "frontendUrl": "http://localhost:5174"
       },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
+      },
       "flow": {
         "rounds": 3,
         "turnsPerRound": 6,
@@ -1580,6 +1605,11 @@
         "port": 3110,
         "host": "127.0.0.1",
         "frontendUrl": "http://localhost:5174"
+      },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
       },
       "flow": {
         "rounds": 3,
@@ -1870,6 +1900,11 @@
         "host": "127.0.0.1",
         "frontendUrl": "http://localhost:5174"
       },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
+      },
       "flow": {
         "rounds": 3,
         "turnsPerRound": 6,
@@ -2158,6 +2193,11 @@
         "port": 3110,
         "host": "127.0.0.1",
         "frontendUrl": "http://localhost:5174"
+      },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
       },
       "flow": {
         "rounds": 3,
@@ -2482,6 +2522,11 @@
         "port": 3110,
         "host": "127.0.0.1",
         "frontendUrl": "http://localhost:5174"
+      },
+      "opinionSurvey": {
+        "enabled": true,
+        "model": "",
+        "maxVoices": 120
       },
       "flow": {
         "rounds": 3,

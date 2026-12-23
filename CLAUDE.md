@@ -354,6 +354,13 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   (`native/src/flow/transcript/`)。中身は `GET /api/flow/:session/status` と同じ組み立て (`load_transcript_snapshot`) を使い、
   テンプレートは `native/web/flow/transcript.html`。投稿失敗は warn ログで議論の締めを止めない。壁打ちは対象外。
 
+- **Di 2.0 アンケート型の意見分析 (2026-12-22, `spec/feature/opinion-survey/DESIGN.md`)**: 従来の議論とは**別の入口** `/survey`。
+  議題から施策と軸を AI が提案し (人が直せる)、Histrio の擬似人格・実際の感想のばらつき・LLM の経験則表から回答者 600 人ぶんの
+  回答を **seed 付きの計算で** 作り、ロジスティック / 線形回帰で軸ごとの方向の強さ、閾値の分布から集団比とキャズムを読む。
+  LLM は軸の設計・経験則・感想の印つけ・見比べ・文章だけで、分析 1 回につき最大 16 回 (人数を増やしても増えない)。区間は人数ではなく
+  前提を揺らしたやり直しから出し、感想の半分は照合専用。教科書の普及比率は当てはめない。本体 `native/src/opinion_survey/`
+  (計算部は JSON・DB・LLM に依存しない)。答える人の軸の表は `respondent_axes.hpp`。設定 `opinionSurvey`。
+
 - **ペーパーの使い回し (2026-10-13, `spec/feature/flow/paper-reuse.md`)**: 既存ペーパーを議論番号で指定すると
   (Discord はスレッド名/starter の「ペーパー#12」、Web は開始フォームの「使い回すペーパー番号」)、メカニクス・ゲーム内容・
   保存した声を新しいペーパーへ引き継ぎ、声は集め直さない (ユーザーの声の収集・情報ゲートを省く)。声は草案作成時と

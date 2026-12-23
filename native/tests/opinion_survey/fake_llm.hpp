@@ -1,0 +1,92 @@
+#pragma once
+// 決まった応答を返す LLM。prompt の「作るもの」から、どの段の問い合わせかを見分ける。
+#include <functional>
+#include <map>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "base/json.hpp"
+#include "base/strings.hpp"
+#include "persona_engine/llm/client.hpp"
+
+namespace di::test::survey {
+
+inline Json design_json() {
+    return parse_json_or_throw(R"JSON({
+ "axes":[
+  {"id":"depth","label":"天井の深さ","low":"浅い","high":"深い","statusQuo":0.5,"why":"負担と希少さの釣り合い","stakes":[{"concern":"cost","effect":-0.8},{"concern":"delight","effect":0.2}]},
+  {"id":"carry","label":"引き継ぎ","low":"なし","high":"あり","statusQuo":-1,"why":"次へ持ち越せるか","stakes":[{"concern":"continuity","effect":0.6}]}],
+ "segments":[
+  {"id":"light","label":"たまに遊ぶ人","share":0.6,"profile":{"novelty":-0.2,"social":0.4,"attachment":0,"involvement":-0.6,"goal":-0.5,"experience":0}},
+  {"id":"core","label":"やり込む人","share":0.4,"profile":{"novelty":0.3,"social":-0.2,"attachment":0.3,"involvement":0.8,"goal":0.6,"experience":0.1}}],
+ "policies":[
+  {"id":"shallow","label":"天井を浅くする","levels":{"depth":-0.5,"carry":-1},"optional":0,"sideEffects":[{"label":"先に引いた人の投資が目減りする","segment":"core","strength":0.6}]},
+  {"id":"carryover","label":"引き継ぎを足す","levels":{"depth":0.5,"carry":1},"optional":0,"sideEffects":[{"label":"引く勢いが落ちる","segment":"all","strength":0.2}]},
+  {"id":"deeper","label":"天井を深くする","levels":{"depth":1,"carry":-1},"optional":0,"sideEffects":[{"label":"負担が増える","segment":"light","strength":0.8}]}]})JSON");
+}
+
+inline Json rules_json() {
+    return parse_json_or_throw(R"JSON({"rules":[
+ {"segment":"light","axis":"depth","pull":-1.4,"spread":0.4,"basis":"learned"},
+ {"segment":"light","axis":"carry","pull":1.0,"spread":0.4,"basis":"learned"},
+ {"segment":"core","axis":"depth","pull":-0.8,"spread":0.5,"basis":"play"},
+ {"segment":"core","axis":"carry","pull":0.9,"spread":0.5,"basis":"guess"}]})JSON");
+}
+
+class FakeLlm : public persona_engine::LLMClient {
+public:
+    /** 段ごとに応答を差し替える ("design" "rules" "tags" "answers" "writing")。 */
+    std::map<std::string, std::function<std::string(const std::string&)>> override_;
+    std::vector<std::string> stages;
+    std::vector<persona_engine::LLMInvokeArgs> calls;
+
+    persona_engine::LLMResult invoke(const persona_engine::LLMInvokeArgs& args) override {
+        std::function<std::string(const std::string&)> custom;
+        std::string stage;
+        {
+            std::lock_guard lock(m_);
+            stage = stage_of(args.prompt);
+            stages.push_back(stage);
+            calls.push_back(args);
+            if (override_.contains(stage)) custom = override_[stage];
+        }
+        if (custom) {
+            auto text = custom(args.prompt);
+            return text.empty() ? persona_engine::LLMResult::failure("落ちている") : persona_engine::LLMResult::success(text);
+        }
+        persona_engine::TokenUsage usage;
+        usage.cost_usd = 0.01;
+        return persona_engine::LLMResult::success("```json\n" + json_stringify(reply(stage, args.prompt)) + "\n```", usage);
+    }
+
+    static std::size_t count(const std::string& text, const std::string& needle) {
+        std::size_t n = 0;
+        for (std::size_t at = text.find(needle); at != std::string::npos; at = text.find(needle, at + 1)) ++n;
+        return n;
+    }
+
+private:
+    static std::string stage_of(const std::string& prompt) {
+        for (const auto& [key, stage] : std::vector<std::pair<std::string, std::string>>{
+                 {"{\"axes\":", "design"}, {"{\"rules\":", "rules"}, {"{\"tags\":", "tags"}, {"{\"answers\":", "answers"}, {"{\"opinions\":", "writing"}})
+            if (str::contains(prompt, key)) return stage;
+        return "unknown";
+    }
+    static Json reply(const std::string& stage, const std::string& prompt) {
+        if (stage == "design") return design_json();
+        if (stage == "rules") return rules_json();
+        Json items = Json::array();
+        for (std::size_t i = 1; i <= 40 && str::contains(prompt, "[" + std::to_string(i) + "] "); ++i) {
+            if (stage == "tags") items.push_back({{"n", i}, {"axis", "depth"}, {"pull", -0.8}, {"mood", -0.2}});
+            if (stage == "answers") items.push_back({{"n", i}, {"scores", {{"shallow", 5}, {"carryover", 4}, {"deeper", 1}}}});
+            if (stage == "writing") items.push_back({{"n", i}, {"text", "意見その" + std::to_string(i)}});
+        }
+        if (stage == "tags") return {{"tags", items}};
+        if (stage == "answers") return {{"answers", items}};
+        return {{"opinions", items}, {"proposals", Json::array({{{"title", "天井を少し浅くする"}, {"body", "まず期間を限って試す。"}}})}};
+    }
+    std::mutex m_;
+};
+
+} // namespace di::test::survey

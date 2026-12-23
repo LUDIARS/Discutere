@@ -404,6 +404,11 @@ DiscutereConfig load_config(const LoadOptions& options) {
     fl.paperRefine.enabled = L::pick_bool(e("DISCUTERE_FLOW_PAPER_REFINE_ENABLED"), x.f({"flow", "paperRefine", "enabled"}), false);
     fl.paperRefine.model = L::pick(e("DISCUTERE_FLOW_PAPER_REFINE_MODEL"), x.f({"flow", "paperRefine", "model"}), "");
 
+    c.opinionSurvey.enabled = L::pick_bool(e("DISCUTERE_OPINION_SURVEY_ENABLED"), x.f({"opinionSurvey", "enabled"}), true);
+    c.opinionSurvey.model = L::pick(e("DISCUTERE_OPINION_SURVEY_MODEL"), x.f({"opinionSurvey", "model"}), "");
+    c.opinionSurvey.maxVoices = std::max(
+        0.0, std::min(400.0, std::floor(L::pick_num(e("DISCUTERE_OPINION_SURVEY_MAX_VOICES"), x.f({"opinionSurvey", "maxVoices"}), 120))));
+
     fl.foresight.enabled = L::pick_bool(e("DISCUTERE_FLOW_FORESIGHT_ENABLED"), x.f({"flow", "foresight", "enabled"}), true);
     fl.foresight.turns = std::max(
         1.0, std::min(20.0, std::floor(L::pick_num(e("DISCUTERE_FLOW_FORESIGHT_TURNS"), x.f({"flow", "foresight", "turns"}), 6))));
@@ -728,6 +733,7 @@ Json to_json(const DiscutereConfig& c) {
                          {"autoDraft", fl.anatomia.autoDraft},
                          {"refineModel", fl.anatomia.refineModel},
                          {"timeoutMs", fl.anatomia.timeoutMs}};
+    o["opinionSurvey"] = Json{{"enabled", c.opinionSurvey.enabled}, {"model", c.opinionSurvey.model}, {"maxVoices", c.opinionSurvey.maxVoices}};
     o["flow"] = std::move(f);
     o["workspace"] = c.workspace;
 

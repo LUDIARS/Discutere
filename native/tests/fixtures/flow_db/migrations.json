@@ -295,6 +295,13 @@
         "DROP TABLE flow_session_persona",
         "ALTER TABLE flow_session_persona_by_session RENAME TO flow_session_persona"
       ]
+    },
+    {
+      "id": "2026-12-22-opinion-survey",
+      "sql": [
+        "CREATE TABLE IF NOT EXISTS opinion_survey (\n           id TEXT PRIMARY KEY, topic TEXT NOT NULL, status TEXT NOT NULL, request_json TEXT NOT NULL,\n           plan_json TEXT, input_json TEXT, result_json TEXT, error TEXT,\n           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL\n         )",
+        "CREATE INDEX IF NOT EXISTS idx_opinion_survey_created ON opinion_survey(created_at)"
+      ]
     }
   ],
   "sqlite_master": [
@@ -456,6 +463,12 @@
     },
     {
       "type": "index",
+      "name": "idx_opinion_survey_created",
+      "tbl_name": "opinion_survey",
+      "sql": "CREATE INDEX idx_opinion_survey_created ON opinion_survey(created_at)"
+    },
+    {
+      "type": "index",
       "name": "idx_paper_revision_session",
       "tbl_name": "discussion_paper_revision",
       "sql": "CREATE INDEX idx_paper_revision_session ON discussion_paper_revision(session_id, rev)"
@@ -596,6 +609,12 @@
       "type": "index",
       "name": "sqlite_autoindex_human_playtest_voice_1",
       "tbl_name": "human_playtest_voice",
+      "sql": null
+    },
+    {
+      "type": "index",
+      "name": "sqlite_autoindex_opinion_survey_1",
+      "tbl_name": "opinion_survey",
       "sql": null
     },
     {
@@ -753,6 +772,12 @@
       "name": "llm_call_log",
       "tbl_name": "llm_call_log",
       "sql": "CREATE TABLE llm_call_log (\n        id INTEGER PRIMARY KEY AUTOINCREMENT,\n        flow TEXT NOT NULL,\n        session_id TEXT NOT NULL,\n        round INTEGER,\n        turn INTEGER,\n        role TEXT,\n        persona TEXT,\n        location TEXT NOT NULL,\n        model TEXT,\n        backend TEXT,\n        latency_ms INTEGER,\n        input_tokens INTEGER,\n        output_tokens INTEGER,\n        prompt TEXT,\n        response TEXT,\n        created_at INTEGER NOT NULL\n      , cache_read_input_tokens INTEGER, cache_creation_input_tokens INTEGER, cost_usd REAL)"
+    },
+    {
+      "type": "table",
+      "name": "opinion_survey",
+      "tbl_name": "opinion_survey",
+      "sql": "CREATE TABLE opinion_survey (\n           id TEXT PRIMARY KEY, topic TEXT NOT NULL, status TEXT NOT NULL, request_json TEXT NOT NULL,\n           plan_json TEXT, input_json TEXT, result_json TEXT, error TEXT,\n           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL\n         )"
     },
     {
       "type": "table",

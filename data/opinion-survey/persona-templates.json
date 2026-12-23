@@ -1,0 +1,150 @@
+{
+  "version": "di-2026-12-22.1",
+  "note": "意見調査 (Di 2.0) の回答者に使う Histrio の型。経験エンジンで登録する (npm run histrio:register-templates -- --survey)。経験は Histrio が seed から選ぶ",
+  "templates": [
+    {
+      "id": "tpl-survey-01",
+      "name": "調査の回答者の型 01",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-01"
+    },
+    {
+      "id": "tpl-survey-02",
+      "name": "調査の回答者の型 02",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-02"
+    },
+    {
+      "id": "tpl-survey-03",
+      "name": "調査の回答者の型 03",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-03"
+    },
+    {
+      "id": "tpl-survey-04",
+      "name": "調査の回答者の型 04",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-04"
+    },
+    {
+      "id": "tpl-survey-05",
+      "name": "調査の回答者の型 05",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-05"
+    },
+    {
+      "id": "tpl-survey-06",
+      "name": "調査の回答者の型 06",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-06"
+    },
+    {
+      "id": "tpl-survey-07",
+      "name": "調査の回答者の型 07",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-07"
+    },
+    {
+      "id": "tpl-survey-08",
+      "name": "調査の回答者の型 08",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-08"
+    },
+    {
+      "id": "tpl-survey-09",
+      "name": "調査の回答者の型 09",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-09"
+    },
+    {
+      "id": "tpl-survey-10",
+      "name": "調査の回答者の型 10",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-10"
+    },
+    {
+      "id": "tpl-survey-11",
+      "name": "調査の回答者の型 11",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-11"
+    },
+    {
+      "id": "tpl-survey-12",
+      "name": "調査の回答者の型 12",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-12"
+    },
+    {
+      "id": "tpl-survey-13",
+      "name": "調査の回答者の型 13",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-13"
+    },
+    {
+      "id": "tpl-survey-14",
+      "name": "調査の回答者の型 14",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-14"
+    },
+    {
+      "id": "tpl-survey-15",
+      "name": "調査の回答者の型 15",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-15"
+    },
+    {
+      "id": "tpl-survey-16",
+      "name": "調査の回答者の型 16",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-16"
+    },
+    {
+      "id": "tpl-survey-17",
+      "name": "調査の回答者の型 17",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-17"
+    },
+    {
+      "id": "tpl-survey-18",
+      "name": "調査の回答者の型 18",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-18"
+    },
+    {
+      "id": "tpl-survey-19",
+      "name": "調査の回答者の型 19",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-19"
+    },
+    {
+      "id": "tpl-survey-20",
+      "name": "調査の回答者の型 20",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-20"
+    },
+    {
+      "id": "tpl-survey-21",
+      "name": "調査の回答者の型 21",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-21"
+    },
+    {
+      "id": "tpl-survey-22",
+      "name": "調査の回答者の型 22",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-22"
+    },
+    {
+      "id": "tpl-survey-23",
+      "name": "調査の回答者の型 23",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-23"
+    },
+    {
+      "id": "tpl-survey-24",
+      "name": "調査の回答者の型 24",
+      "description": "遊びの意見調査に答える架空の遊び手。経験は Histrio の見本から選ぶ。",
+      "histrio_seed": "di-survey-24"
+    }
+  ]
+}

@@ -57,6 +57,7 @@
 #include "base/fsutil.hpp"
 #include "base/json.hpp"
 #include "base/log.hpp"
+#include "base/sidecar.hpp"
 #include "base/sqlite.hpp"
 #include "base/strings.hpp"
 #include "base/time.hpp"
@@ -87,12 +88,14 @@
 #include "flow/web/spec_extract_route.hpp"
 #include "infra/http.hpp"
 #include "infra/http_server.hpp"
+#include "integrations/histrio_client.hpp"
 #include "kg_sync/scheduler.hpp"
 #include "lib/sentiment_core/cascade.hpp"
 #include "ludus/economy_analyzer.hpp"
 #include "middleware/auth.hpp"
 #include "middleware/requester_policy.hpp"
 #include "observability/console_capture.hpp"
+#include "opinion_survey/routes.hpp"
 #include "persona_engine/facilitator/facilitator.hpp"
 #include "persona_engine/index.hpp"
 #include "persona_engine/llm/codex_cli.hpp"
@@ -785,6 +788,21 @@ int run_server() {
         app->mount("/", flow::web::flow_routes());
         app->mount("/", flow::web::spec_extract_routes());
         log::info("  flow-ui: /flow (loopback) — 議論/改善/学習/壁打ち を起動");
+    }
+
+    // ─── Di 2.0 アンケート型の意見分析 (/survey) — 従来の議論とは別の入口 ───
+    if (flow_engine_llm && config.opinionSurvey.enabled) {
+        opinion_survey::SurveyDeps sd;
+        sd.llm = flow_engine_llm;
+        sd.model = non_empty(config.opinionSurvey.model);
+        sd.maxVoices = static_cast<int>(config.opinionSurvey.maxVoices);
+        if (sd.maxVoices > 0) sd.listExternalVoices = flow::make_list_external_voices(open_core, config.workspace);
+        sd.loadPersonas = [] {
+            return opinion_survey::load_personas(integrations::HistrioClient(env::get_nonempty("HISTRIO_URL").value_or("")), sidecar::repo_root());
+        };
+        opinion_survey::set_survey_deps(std::move(sd));
+        app->mount("/", opinion_survey::survey_routes());
+        log::info("  opinion-survey: /survey (loopback) — アンケート型の意見分析");
     }
 
     const double port = config.server.port;

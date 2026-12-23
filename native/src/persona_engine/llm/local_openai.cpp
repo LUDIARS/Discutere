@@ -23,7 +23,7 @@ void log_call(const std::string& model, const LLMInvokeArgs& args, bool ok, std:
     l.backend = "local-openai";
     l.model = model;
     l.system = args.system;
-    l.prompt = args.prompt;
+    l.prompt = loggable_prompt(args, args.prompt);
     l.ok = ok;
     l.error = std::move(error);
     l.input_tokens = in;

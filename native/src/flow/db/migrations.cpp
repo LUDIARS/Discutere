@@ -451,6 +451,14 @@ const std::vector<FlowMigration>& flow_migrations() {
       FROM flow_session_persona)SQL",
              R"SQL(DROP TABLE flow_session_persona)SQL",
              R"SQL(ALTER TABLE flow_session_persona_by_session RENAME TO flow_session_persona)SQL"}},
+        // Di 2.0 アンケート型の意見分析 (spec/feature/opinion-survey/DESIGN.md)。書き手を表す列は持たない。
+        {"2026-12-22-opinion-survey",
+         {R"SQL(CREATE TABLE IF NOT EXISTS opinion_survey (
+           id TEXT PRIMARY KEY, topic TEXT NOT NULL, status TEXT NOT NULL, request_json TEXT NOT NULL,
+           plan_json TEXT, input_json TEXT, result_json TEXT, error TEXT,
+           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+         ))SQL",
+          R"SQL(CREATE INDEX IF NOT EXISTS idx_opinion_survey_created ON opinion_survey(created_at))SQL"}},
     };
     return migrations;
 }

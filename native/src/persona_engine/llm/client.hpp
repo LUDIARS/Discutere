@@ -40,7 +40,14 @@ struct LLMInvokeArgs {
     std::optional<long long> timeoutMs;
     /** 発話するペルソナ id (worker-pool のルーティング用)。 */
     std::optional<std::string> personaId;
+    /** 人の感想などを含むので、prompt の本文を呼び出しログと費用の記録に残さない (長さだけ残す)。 */
+    bool privatePrompt = false;
 };
+
+/** ログと費用の記録に書いてよい prompt。 */
+inline std::string loggable_prompt(const LLMInvokeArgs& args, const std::string& prompt) {
+    return args.privatePrompt ? "(本文は残さない: " + std::to_string(prompt.size()) + " バイト)" : prompt;
+}
 
 /** { ok: true, text, usage } | { ok: false, error } */
 struct LLMResult {

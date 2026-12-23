@@ -18,6 +18,8 @@ data/proxy/*
 # 論述パターンのカタログ (版付き。Histrio の script_patterns が動くまでの写し)。
 !data/argument-patterns.json
 !data/debater-templates.json
+!data/opinion-survey/
+!data/opinion-survey/**
 .env
 .env.secrets
 .env.youtube.key

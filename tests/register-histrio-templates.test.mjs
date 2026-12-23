@@ -61,3 +61,29 @@ test("registration upserts only the versioned templates in the Di namespace", as
   assert.equal(stored.size, templates.length);
   assert.ok([...stored.keys()].every((id) => id.startsWith("tpl-")));
 });
+
+test("--survey registers the respondent types with the experience engine", async () => {
+  const { templates } = JSON.parse(await readFile(new URL("../data/opinion-survey/persona-templates.json", import.meta.url), "utf8"));
+  assert.equal(templates.length, 24);
+  const requests = [];
+  const server = createServer(async (request, response) => {
+    const chunks = [];
+    for await (const chunk of request) chunks.push(chunk);
+    requests.push({ url: request.url, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
+    response.writeHead(200).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    await run(process.execPath, [script, "--survey"], {
+      env: { HISTRIO_URL: "http://127.0.0.1:" + server.address().port }, timeout: 25_000,
+    });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+  assert.deepEqual(requests, templates.map(({ id, name, description, histrio_seed }) => ({
+    url: "/v1/personas?namespace=di",
+    body: { id, name, description, seed: histrio_seed, opinion_engine: "experience" },
+  })));
+  assert.ok(templates.every(({ id }) => id.startsWith("tpl-survey-")));
+  await assert.rejects(run(process.execPath, [script, "--other"], { env: { HISTRIO_URL: "http://127.0.0.1:1" } }));
+});

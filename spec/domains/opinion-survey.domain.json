@@ -1,0 +1,36 @@
+{
+  "name": "opinion-survey",
+  "description": "Di 2.0。擬似人格・感想のばらつき・LLM の経験則からアンケートの回答を作り、回帰で賛否・集団比・キャズム・方向の強さを読む。議論を起動しない。",
+  "presetRules": [],
+  "templateRules": [],
+  "membership": [
+    {
+      "pathPattern": "(^|/)native/src/opinion_survey/(?:.*/)?[^/]+$"
+    },
+    {
+      "pathPattern": "(^|/)native/web/opinion_survey/(?:.*/)?[^/]+$"
+    },
+    {
+      "pathPattern": "(^|/)native/tests/opinion_survey/(?:.*/)?[^/]+$"
+    },
+    {
+      "pathPattern": "(^|/)data/opinion-survey/(?:.*/)?[^/]+$"
+    },
+    {
+      "pathPattern": "(^|/)scripts/snapshot-histrio-survey-personas\\.mjs$"
+    }
+  ],
+  "specRefs": [
+    "DI-OS-01",
+    "DI-OS-02",
+    "DI-OS-03",
+    "DI-OS-04",
+    "DI-OS-05",
+    "DI-OS-06",
+    "DI-OS-07",
+    "DI-OS-08",
+    "DI-OS-09",
+    "DI-OS-10",
+    "Di 2.0 アンケート型の意見分析"
+  ]
+}

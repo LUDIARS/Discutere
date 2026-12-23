@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>意見調査 — Discutere</title>
+<style>
+ :root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--fg:#191919;--muted:#666;--line:#e7e7e7;--base:#c2c2c2;--accent:#257de0;--for:#257de0;--against:#ec4647;--neutral:#d6d6d6;--warn:#8a5a00}
+ @media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--fg:#efefef;--muted:#9c9c9c;--line:#303030;--base:#474747;--accent:#338ced;--for:#338ced;--against:#eb6263;--neutral:#4a4a4a;--warn:#fbb315}}
+ *{box-sizing:border-box} body{font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:var(--page);color:var(--fg)}
+ .wrap{max-width:960px;margin:0 auto;padding:28px 20px 80px} a{color:var(--accent)} h1{font-size:20px;margin:6px 0 2px} h2{font-size:16px;margin:32px 0 8px} h3{font-size:14px;margin:0 0 4px}
+ .sub{color:var(--muted);font-size:13px;margin:0 0 16px} .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px}
+ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 2px} input[type=text],textarea,select{width:100%;background:var(--surface);color:var(--fg);border:1px solid var(--base);border-radius:8px;padding:8px 10px;font:inherit}
+ textarea{min-height:64px;resize:vertical} input[type=range]{width:100%;accent-color:var(--accent)} button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer} button.quiet{background:transparent;color:var(--fg);border:1px solid var(--base)} button:disabled{opacity:.5;cursor:default}
+ :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .grow{flex:1;min-width:160px} .note{border-left:3px solid var(--warn);padding:6px 12px;margin:12px 0;background:var(--surface)} .err{color:var(--against)}
+ .item{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:var(--surface);color:var(--fg);border:1px solid var(--line);margin-bottom:6px} .item span:last-child{color:var(--muted);white-space:nowrap}
+ .scroll{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top} th{color:var(--muted);font-weight:500;white-space:nowrap} td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+ .bar{display:flex;gap:2px;height:16px;margin:4px 0} .bar i{display:block;height:100%} .bar i:first-child{border-radius:4px 0 0 4px} .bar i:last-child{border-radius:0 4px 4px 0} .legend{display:flex;gap:14px;font-size:12px;color:var(--muted);margin:6px 0} .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+ .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)} svg{display:block;width:100%;height:auto} svg text{fill:var(--muted);font-size:12px} svg text.v{fill:var(--fg)} #tip{position:fixed;pointer-events:none;background:var(--fg);color:var(--page);font-size:12px;padding:4px 8px;border-radius:6px;display:none;max-width:260px;z-index:9}
+ .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px} [hidden]{display:none!important}
+</style></head><body><div class="wrap">
+ <a href="/">← トップへ</a>
+ <h1>意見調査</h1>
+ <p class="sub">擬似人格にアンケートを取り、賛否・広がり方・施策の方向の強さを出します。いつもの議論は<a href="/flow">議論</a>から始めます。</p>
+ <p id="message" class="err" role="alert"></p>
+
+ <section id="home">
+  <form id="form" class="card">
+   <label for="topic">議題</label><input id="topic" type="text" maxlength="400" required placeholder="例: 高難度モードに難易度の選択を足すべきか">
+   <div class="row"><div class="grow"><label for="game">対象のゲーム (任意)</label><input id="game" type="text" maxlength="100"></div>
+   <div class="grow"><label for="tag">扱い</label><select id="tag"><option value="">取り込み済みの感想も使う</option><option value="内部">内部 (外部の感想を使わない)</option><option value="機密">機密 (外部の感想を使わない)</option></select></div></div>
+   <label for="now">今の状態 (任意)</label><textarea id="now" maxlength="2000"></textarea>
+   <label for="policies">比べたい施策 (任意。1 行に 1 つ、5 件まで)</label><textarea id="policies"></textarea>
+   <label for="voices">遊んだ人の感想 (任意。1 行に 1 件、200 件まで。名前や ID は入れないでください)</label><textarea id="voices"></textarea>
+   <p class="row"><button>軸の案を作る</button></p>
+  </form>
+  <h2>これまでの調査</h2><div id="list"></div>
+ </section>
+
+ <section id="detail" hidden>
+  <p class="row"><button type="button" class="quiet" id="back">一覧へ戻る</button><button type="button" class="quiet" id="remove">この調査を消す</button></p>
+  <h2 id="title"></h2><p id="state" class="sub" role="status"></p>
+  <div id="plan" hidden></div><div id="result" hidden></div>
+ </section>
+</div><div id="tip"></div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=v=>Math.round(v*100)+"%", pt=v=>{const n=Math.round(v*100);return (n>0?"+":"")+n+"pt";};
+const range=(i,f=pct)=>`${f(i.mid)} <span class="sub">(${f(i.lo)}〜${f(i.hi)})</span>`;
+const lines=id=>$(id).value.split("\n").map(s=>s.trim()).filter(Boolean);
+const STATE={planning:"軸の案を作っています",planned:"案ができました。直してから分析を始められます",running:"分析しています",done:"分析が終わりました",failed:"止まりました",interrupted:"サーバの再起動で止まりました"};
+let current=null, plan=null, meaningChanged=false, timer=0;
+async function api(path,options){const r=await fetch("/api/survey"+path,options);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"通信に失敗しました");return j;}
+const post=(path,body)=>api(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+const say=e=>{$("message").textContent=e?(e.message||e):"";};
+
+async function home(){clearTimeout(timer);current=null;$("detail").hidden=true;$("home").hidden=false;history.replaceState(null,"","/survey");
+ try{const {surveys}=await api("");$("list").innerHTML=surveys.map(s=>`<button type="button" class="item" data-id="${esc(s.id)}"><span>${esc(s.topic)}</span><span>${esc(STATE[s.status]||s.status)}</span></button>`).join("")||'<p class="sub">まだありません。</p>';}catch(e){say(e);}}
+async function open_(id){clearTimeout(timer);current=id;$("home").hidden=true;$("detail").hidden=false;history.replaceState(null,"","/survey?id="+encodeURIComponent(id));await refresh();}
+async function refresh(){const id=current;try{const s=await api("/"+encodeURIComponent(id));if(id!==current)return;
+  $("title").textContent=s.topic;$("state").textContent=(STATE[s.status]||s.status)+(s.error?"。"+s.error:"");
+  const busy=s.status==="planning"||s.status==="running";
+  $("plan").hidden=busy||!s.plan||s.status==="done";$("result").hidden=s.status!=="done";
+  if(!busy&&s.plan){plan=s.plan;meaningChanged=false;if(s.status!=="done")drawPlan(s);}
+  if(s.status==="done")drawResult(s);
+  if(busy)timer=setTimeout(refresh,2500);
+ }catch(e){say(e);}}
+
+function drawPlan(s){
+ $("plan").innerHTML=`<div class="card"><h3>答える人の軸 (どの議題でも同じ)</h3><div class="scroll"><table><tr><th>軸</th><th>−</th><th>＋</th><th>何のため</th></tr>${s.respondentAxes.map(a=>`<tr><td>${esc(a.label)}</td><td>${esc(a.low)}</td><td>${esc(a.high)}</td><td>${esc(a.why)}</td></tr>`).join("")}</table></div></div>
+ <h2>施策の軸</h2><p class="sub">つまみは今の状態の位置です。軸の言葉を直すと、遊び手の好みを聞き直してから分析します。</p><div id="axes"></div><p><button type="button" class="quiet" id="addAxis">軸を足す</button></p>
+ <h2>施策</h2><div id="pols"></div>
+ <h2>遊び手の層</h2><div class="card scroll"><table><tr><th>層</th><th>割合</th></tr>${plan.segments.map(g=>`<tr><td>${esc(g.label)}</td><td class="n">${pct(g.share)}</td></tr>`).join("")}</table></div>
+ <p><button type="button" id="run">この案で分析する</button></p>`;
+ drawEditors();
+ $("addAxis").onclick=()=>{let n=1;while(plan.axes.some(a=>a.id==="added"+n))n++;const id="added"+n;plan.axes.push({id,label:"",low:"",high:"",statusQuo:0,why:"",stakes:[]});plan.policies.forEach(p=>p.levels[id]=0);meaningChanged=true;drawEditors();};
+ $("run").onclick=async()=>{say("");const body=JSON.parse(JSON.stringify(plan));if(meaningChanged)delete body.rules;$("run").disabled=true;try{await post("/"+encodeURIComponent(current)+"/run",{plan:body});await refresh();}catch(e){say(e);$("run").disabled=false;}};
+}
+const slider=(name,value,label)=>`<input type="range" min="-1" max="1" step="0.1" value="${value}" ${name} aria-label="${esc(label)}">`;
+function drawEditors(){
+ $("axes").innerHTML=plan.axes.map((a,i)=>`<div class="card"><div class="row"><div class="grow"><label>軸の名前<input type="text" data-a="${i}" data-k="label" maxlength="40" value="${esc(a.label)}"></label></div><div class="grow"><label>左の端<input type="text" data-a="${i}" data-k="low" maxlength="60" value="${esc(a.low)}"></label></div><div class="grow"><label>右の端<input type="text" data-a="${i}" data-k="high" maxlength="60" value="${esc(a.high)}"></label></div></div>${slider(`data-q="${i}"`,a.statusQuo,a.label+" の今の位置")}<div class="row"><span class="sub grow">${esc(a.why)}</span>${plan.axes.length>2?`<button type="button" class="quiet" data-drop="${i}">この軸を外す</button>`:""}</div></div>`).join("");
+ $("pols").innerHTML=plan.policies.map((p,i)=>`<div class="card"><label>施策<input type="text" data-p="${i}" maxlength="80" value="${esc(p.label)}"></label>${plan.axes.map(a=>`<label>${esc(a.label||"新しい軸")}</label>${slider(`data-lp="${i}" data-la="${esc(a.id)}"`,p.levels[a.id],p.label+" の "+a.label)}<div class="ends"><span>${esc(a.low)}</span><span>${esc(a.high)}</span></div>`).join("")}<label>使わない人が今のまま遊べる度合い</label><input type="range" min="0" max="1" step="0.1" value="${p.optional||0}" data-op="${i}" aria-label="${esc(p.label)} を使わない人が今のまま遊べる度合い"><div class="ends"><span>全員が変わる</span><span>選んだ人だけが変わる</span></div><p class="sub">裏で失うもの: ${p.sideEffects.map(e=>esc(e.label)).join("、")||"なし"}</p></div>`).join("");
+}
+$("plan").addEventListener("input",e=>{const d=e.target.dataset;if(d.a!==undefined){plan.axes[d.a][d.k]=e.target.value;meaningChanged=true;}else if(d.q!==undefined){const a=plan.axes[d.q],old=a.statusQuo;a.statusQuo=+e.target.value;
+  // この軸を変えない施策は、今の位置と一緒に動かす。
+  plan.policies.forEach((p,i)=>{if(p.levels[a.id]===old){p.levels[a.id]=a.statusQuo;const s=[...$("pols").querySelectorAll(`[data-lp="${i}"]`)].find(x=>x.dataset.la===a.id);if(s)s.value=a.statusQuo;}});}else if(d.p!==undefined)plan.policies[d.p].label=e.target.value;else if(d.op!==undefined)plan.policies[d.op].optional=+e.target.value;else if(d.lp!==undefined)plan.policies[d.lp].levels[d.la]=+e.target.value;});
+$("plan").addEventListener("click",e=>{const i=e.target.dataset.drop;if(i===undefined)return;const [gone]=plan.axes.splice(+i,1);plan.policies.forEach(p=>delete p.levels[gone.id]);if(plan.rules)plan.rules=plan.rules.filter(r=>r.axis!==gone.id);drawEditors();});
+
+function chasmText(p){const d=p.diffusion;if(p.chasm==="yes")return `キャズムあり。${pct(d.reach)}で止まる`+(d.tipping!=null?`。${pct(d.tipping)}まで後押しできれば${pct(d.ceiling)}まで広がる`:"");if(p.chasm==="no")return `キャズムなし。${p.shapeLabel}`;return `キャズムは判定不能 (前提を揺らすと${pct(p.chasmShare)}で出る)`;}
+const segs=x=>x.bySegment.filter(g=>g.clear).map(g=>`${esc(g.label)} ${pt(g.value.mid)}`).join("<br>")||"はっきりした層なし";
+const from=s=>s==="histrio"?"Histrio から読んだもの":"同梱の写し";
+const want=(d,v)=>d.towardSide==="high"?v:1-v;
+const TEXTBOOK=[2.5,13.5,34,34,16];
+function groupChart(p){const W=440,H=230,L=34,B=44,T=22,top=Math.max(.4,...p.groups.map(g=>g.share.mid))*1.1,y=v=>H-B-(H-B-T)*v/top,w=(W-L)/6;
+ const ticks=[0,.2,.4,.6,.8,1].filter(v=>v<=top);
+ return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="集団比"><g>${ticks.map(v=>`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${pct(v)}</text>`).join("")}</g>${p.groups.map((g,i)=>{const v=g.share.mid,x=L+w*i+w/2,h=Math.max(0,y(0)-y(v)),r=Math.min(4,h);return `<g data-tip="${esc(g.label)} ${pct(v)} (${pct(g.share.lo)}〜${pct(g.share.hi)})${i<5?`、教科書 ${TEXTBOOK[i]}%`:""}"><rect x="${L+w*i}" y="${T}" width="${w}" height="${H-B-T}" fill="transparent"/><path d="M${x-12} ${y(0)}V${y(v)+r}q0-${r} ${r}-${r}h${24-2*r}q${r} 0 ${r} ${r}V${y(0)}Z" fill="${i<5?"var(--accent)":"var(--neutral)"}"/><text class="v" x="${x}" y="${y(v)-6}" text-anchor="middle">${pct(v)}</text><text x="${x}" y="${H-B+16}" text-anchor="middle">${esc(g.label)}</text></g>`;}).join("")}<line x1="${L}" x2="${W}" y1="${y(0)}" y2="${y(0)}" stroke="var(--base)"/></svg>`;}
+function curveChart(p){const c=[0,...p.diffusion.curve],W=440,H=230,L=34,B=34,T=16,n=Math.max(1,c.length-1),x=i=>L+(W-L-60)*i/n,y=v=>H-B-(H-B-T)*v,t=p.diffusion.tipping,e=c[c.length-1];
+ return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="広がり方">${[0,.25,.5,.75,1].map(v=>`<line x1="${L}" x2="${W-60}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${pct(v)}</text>`).join("")}${t!=null?`<line x1="${L}" x2="${W-60}" y1="${y(t)}" y2="${y(t)}" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${L+6}" y="${y(t)-6}">越えるのに要る ${pct(t)}</text>`:""}<path d="${c.map((v,i)=>(i?"L":"M")+x(i)+" "+y(v)).join("")}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${c.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="10" fill="transparent" data-tip="${i}回目の波 ${pct(v)}"/>`).join("")}<circle cx="${x(n)}" cy="${y(e)}" r="4" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/><text class="v" x="${x(n)+10}" y="${y(e)+4}">${pct(e)}</text><text x="${L}" y="${H-10}">広がりの波 →</text></svg>`;}
+function drawResult(s){const r=s.result,ps=r.policies,checked=r.holdoutVoices>0;
+ $("result").innerHTML=`${checked?"":'<p class="note">実際の感想との照合はまだしていません。数字はすべて仮説として読んでください。</p>'}
+ <h2>施策への賛否</h2><div class="card">${ps.map(p=>`<h3>${esc(p.label)}</h3><div class="bar" data-tip="賛成 ${pct(p.support.mid)} / どちらでもない ${pct(p.neutral.mid)} / 反対 ${pct(p.against.mid)}"><i style="flex:${p.support.mid};background:var(--for)"></i><i style="flex:${p.neutral.mid};background:var(--neutral)"></i><i style="flex:${p.against.mid};background:var(--against)"></i></div>`).join("")}<div class="legend"><span><i style="background:var(--for)"></i>賛成</span><span><i style="background:var(--neutral)"></i>どちらでもない</span><span><i style="background:var(--against)"></i>反対</span></div>
+ <div class="scroll"><table><tr><th>施策</th><th>賛成</th><th>反対</th><th>強い反対</th><th>厳しめ〜甘め</th><th>支持の型</th><th>層ごとの 賛成 − 反対</th></tr>${ps.map(p=>`<tr><td>${esc(p.label)}</td><td class="n">${range(p.support)}</td><td class="n">${range(p.against)}</td><td class="n">${range(p.strongAgainst)}</td><td class="n">${pt(p.strictNet)}〜${pt(p.optimisticNet)}</td><td>${esc(p.patternLabel)}</td><td>${segs(p)}</td></tr>`).join("")}</table></div><p class="sub">括弧内は、前提を揺らして計算し直したときの 5〜95% の幅です。層は、前提を揺らしても向きが変わらないものだけを出しています。厳しめ〜甘めは、裏で失うものと変化への抵抗を 1.5 倍 / 0.5 倍にしたときの 賛成 − 反対 です。今のままで満足と答えた人は ${range(r.satisfied)}。</p></div>
+ <h2>集団比と広がり方</h2><div class="card"><label for="pick">施策</label><select id="pick">${ps.map((p,i)=>`<option value="${i}">${esc(p.label)}</option>`).join("")}</select><p id="chasm"></p><div class="charts"><div><h3>どれだけ周りが使えば使うか</h3><div id="groups"></div></div><div><h3>後押しなしの広がり</h3><div id="curve"></div></div></div><p class="sub">集団の境目は教科書 (周りの 2.5 / 16 / 50 / 84%) と同じですが、比率は回答から数えています。<span id="gap"></span></p></div>
+ <h2>施策の方向の強さ</h2><div class="card scroll"><table><tr><th>軸</th><th>寄せる側</th><th>強さ</th><th>賛成率の動き</th><th>層ごとの動き</th><th>実際の感想</th></tr>${r.directions.map(d=>`<tr><td>${esc(d.label)}</td><td>${esc(d.toward)}</td><td>${esc(d.verdictLabel)}</td><td class="n">${range(d.effect,pt)}</td><td>${segs(d)}</td><td>${esc(d.check.label)}<br>${d.check.observedHigh!=null?`望む人は感想で ${pct(want(d,d.check.observedHigh))}、擬似回答で ${pct(want(d,d.check.simulatedHigh))}、`:""}${d.check.voicesLow+d.check.voicesHigh} 件</td></tr>`).join("")}</table><p class="sub">賛成率の動きは、軸を幅の半分だけ「寄せる側」へ動かしたときの変化です。</p></div>
+ ${r.writing.proposals.length?`<h2>提案</h2>${r.writing.proposals.map(p=>`<div class="card"><h3>${esc(p.title)}</h3>${esc(p.body)}</div>`).join("")}`:""}
+ ${r.writing.opinions.length?`<h2>代表の意見</h2><div class="card">${r.writing.opinions.map(o=>`<p><strong>${esc(o.segment)}、「${esc(o.policy)}」に${o.side>0?"賛成":"反対"}:</strong> ${esc(o.text)}</p>`).join("")}</div>`:""}
+ <h2>この結果を決めているもの</h2><div class="card scroll"><table><tr><th>抜いた材料</th>${ps.map(p=>`<th>${esc(p.label)}</th>`).join("")}<th>答えが変わった人</th></tr>${r.ablations.map(a=>`<tr><td>${esc(a.label)}</td>${a.netChange.map(v=>`<td class="n">${pt(v)}</td>`).join("")}<td class="n">${pct(a.answersChanged)}</td></tr>`).join("")}</table><p class="sub">材料を 1 つ抜いて計算し直したときの、賛成 − 反対 の動きと、答えの側が変わった人の割合です。</p></div>
+ <h2>限界</h2><div class="card"><p>答えたのは擬似人格で、実在の遊び手ではありません。回帰は入れたものしか返せないので、上の表で「LLM の経験則」が大きいほど LLM の思い込みに近い結果です。</p>${checked?"<p>照合に使った感想は、感想を書く人の声です。遊び手全体の比率ではありません。</p>":""}${r.crossCheck?`<p>擬似人格 ${r.crossCheck.respondents} 人に直接答えさせた結果と、賛否の側が一致したのは ${pct(r.crossCheck.sameSide)} です。どちらも LLM が元なので、正しさの証明にはなりません。</p>`:""}<p>擬似人格は ${r.personas.count} 体。人生脚本の型は${from(r.personas.source)} (${esc(r.personas.version)})、経験エンジンの型は${from(r.personas.experienceSource)} (${esc(r.personas.experienceVersion)})。</p>${r.notes.map(n=>`<p>${esc(n)}</p>`).join("")}<p><a href="/api/survey/${encodeURIComponent(s.id)}/report">報告 (Markdown)</a> / <a href="/api/survey/${encodeURIComponent(s.id)}/matrix">賛否行列 (CSV)</a></p></div>
+ <p><button type="button" class="quiet" id="again">案を直してやり直す</button></p>`;
+ const show=()=>{const p=ps[$("pick").value];$("chasm").textContent=chasmText(p);$("gap").textContent=p.diffusion.textbookGap!=null?`教科書の比率との隔たりは ${pct(p.diffusion.textbookGap)} (0% = 同じ)。`:"";$("groups").innerHTML=groupChart(p);$("curve").innerHTML=curveChart(p);};$("pick").onchange=show;show();
+ $("again").onclick=()=>{$("result").hidden=true;$("plan").hidden=false;drawPlan(s);scrollTo(0,0);};
+}
+const tip=$("tip");document.addEventListener("mousemove",e=>{const t=e.target.closest?.("[data-tip]");tip.style.display=t?"block":"none";if(t){tip.textContent=t.dataset.tip;tip.style.left=Math.min(e.clientX+12,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=(e.clientY+14)+"px";}});
+$("form").onsubmit=async e=>{e.preventDefault();say("");const b=e.submitter;b.disabled=true;try{const {id}=await post("",{topic:$("topic").value,gameTitle:$("game").value,statusQuo:$("now").value,policies:lines("policies"),voices:lines("voices"),tags:$("tag").value?[$("tag").value]:[]});await open_(id);}catch(err){say(err);}finally{b.disabled=false;}};
+$("list").onclick=e=>{const b=e.target.closest("[data-id]");if(b)open_(b.dataset.id);};$("back").onclick=()=>{say("");home();};
+$("remove").onclick=async()=>{if(!confirm("この調査を消しますか？"))return;try{await api("/"+encodeURIComponent(current),{method:"DELETE"});home();}catch(e){say(e);}};
+const wanted=new URLSearchParams(location.search).get("id");wanted?open_(wanted):home();
+</script></body></html>

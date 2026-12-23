@@ -48,6 +48,29 @@ std::optional<std::string> egogram_tone(const Json& egogram) {
     return tone;
 }
 
+/** 経験エンジンの関心を読む。1 つでも形が違えば、無かったものとして扱う。 */
+void read_constitution(const Json& body, HistrioProfile& profile) {
+    if (json_string(body, "opinion_engine") != "experience") return;
+    const auto& constitution = json_object(body, "constitution");
+    const auto unit = [](const Json& object, std::string_view key) -> std::optional<double> {
+        const auto value = json_opt_number(object, key);
+        return value && *value >= 0 && *value <= 1 ? value : std::nullopt;
+    };
+    const auto rigidity = unit(constitution, "rigidity");
+    const auto version = json_string(constitution, "catalog_version");
+    std::vector<HistrioConcern> concerns;
+    for (const auto& item : json_array(constitution, "concerns")) {
+        const auto id = json_string(item, "id");
+        const auto seek = unit(item, "seek"), guard = unit(item, "guard");
+        if (!valid_key(id) || !seek || !guard || concerns.size() >= 32) return;
+        concerns.push_back({id, *seek, *guard});
+    }
+    if (!rigidity || !valid_key(version)) return;
+    profile.concerns = std::move(concerns);
+    profile.rigidity = *rigidity;
+    profile.concernVersion = version;
+}
+
 std::optional<HistrioProfile> parse_histrio_profile(const Json& body, std::string_view persona_id) { return ::augur::invoke_observed(::augur::ContractSpec{"C-11", "afa59e55", "src/integrations/histrio_client.cpp:49"}, di::integrations::checks::histrio_profile, [&]() -> std::optional<HistrioProfile> { /* augur-inject:contract-wrap:afa59e55 */
     const auto id = json_string(body, "id");
     const auto ns = json_string(body, "namespace");
@@ -57,9 +80,37 @@ std::optional<HistrioProfile> parse_histrio_profile(const Json& body, std::strin
         return std::nullopt;
     const auto source = json_string(body, "source");
     const bool known_source = source == "registered" || source == "seed" || source == "questionnaire";
-    return HistrioProfile{std::move(pattern), std::move(version), egogram_tone(json_object(body, "egogram")),
-                          known_source ? std::optional(source) : std::nullopt};
+    HistrioProfile profile{std::move(pattern), std::move(version), egogram_tone(json_object(body, "egogram")),
+                           known_source ? std::optional(source) : std::nullopt, {}, 0, {}};
+    read_constitution(body, profile);
+    return profile;
 }, body, persona_id); /* augur-inject:contract-end:afa59e55 */ }
+
+std::optional<std::array<double, 5>> stance_vector(const Json& raw) {
+    std::array<double, 5> out{};
+    if (!raw.is_array() || raw.size() != out.size()) return std::nullopt;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        if (!raw[i].is_number()) return std::nullopt;
+        out[i] = raw[i].get<double>();
+        if (!(out[i] >= -1 && out[i] <= 1)) return std::nullopt;
+    }
+    return out;
+}
+
+/** 立場の数値は意見調査だけが使う。欠けていても、議論が使う文面は従来どおり読む。 */
+void read_stance(const Json& item, HistrioScriptPattern& pattern) {
+    if (!item.contains("base")) return;
+    pattern.base = stance_vector(item["base"]);
+    for (const auto& [feature, vector] : json_object(item, "reactions").items()) {
+        const auto parsed = stance_vector(vector);
+        if (!valid_key(feature) || !parsed || pattern.reactions.size() >= 32) {
+            pattern.base.reset();
+            pattern.reactions.clear();
+            return;
+        }
+        pattern.reactions.emplace_back(feature, *parsed);
+    }
+}
 
 std::optional<std::vector<HistrioScriptPattern>> parse_patterns(const Json& body) {
     if (!body.is_array() || body.empty() || body.size() > kMaxPatterns) return std::nullopt;
@@ -69,10 +120,11 @@ std::optional<std::vector<HistrioScriptPattern>> parse_patterns(const Json& body
         const auto ns = json_string(item, "namespace");
         HistrioScriptPattern pattern{json_string(item, "id"), json_string(item, "version"),
                                      prompt_line(item, "label", 96), prompt_line(item, "healthy", 320),
-                                     prompt_line(item, "stress", 320)};
+                                     prompt_line(item, "stress", 320), std::nullopt, {}};
         if ((ns != "di" && ns != "shared") || !valid_key(pattern.id) || !valid_key(pattern.version) ||
             pattern.label.empty() || pattern.healthy.empty() || pattern.stress.empty() || !ids.insert(pattern.id).second)
             return std::nullopt;
+        read_stance(item, pattern);
         patterns.push_back(std::move(pattern));
     }
     return patterns;

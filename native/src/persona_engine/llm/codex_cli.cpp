@@ -122,7 +122,7 @@ LLMResult CodexCliClient::invoke(const LLMInvokeArgs& args) {
     log.backend = "codex-cli";
     log.model = spec.effort ? spec.model + "@" + *spec.effort : spec.model;
     log.system = args.system;
-    log.prompt = args.prompt;
+    log.prompt = loggable_prompt(args, args.prompt);
     log.ok = result.ok;
     if (!result.ok) log.error = result.error;
     log_llm(log);

@@ -13,6 +13,25 @@ function histrioEndpoint(raw) {
   return new URL("/v1/personas?namespace=di", base);
 }
 
+// 意見調査 (Di 2.0) の回答者の型。経験エンジンで登録し、経験は Histrio が seed から選ぶ。
+async function readSurveyTemplates() {
+  const path = new URL("../data/opinion-survey/persona-templates.json", import.meta.url);
+  const catalog = JSON.parse(await readFile(path, "utf8"));
+  if (typeof catalog.version !== "string" || !catalog.version.trim() ||
+      !Array.isArray(catalog.templates) || catalog.templates.length === 0) {
+    throw new Error("意見調査の型の版または一覧がありません。");
+  }
+  const seen = new Set();
+  return catalog.templates.map(({ id, name, description, histrio_seed }) => {
+    if (typeof id !== "string" || !/^tpl-survey-[A-Za-z0-9_.-]{1,64}$/.test(id) || seen.has(id) ||
+        ![name, description, histrio_seed].every((value) => typeof value === "string" && value.trim())) {
+      throw new Error("意見調査の型に不正な項目または重複 ID があります。");
+    }
+    seen.add(id);
+    return { id, name, description, seed: histrio_seed, opinion_engine: "experience" };
+  });
+}
+
 async function readTemplates() {
   const path = new URL("../data/debater-templates.json", import.meta.url);
   const catalog = JSON.parse(await readFile(path, "utf8"));
@@ -56,10 +75,11 @@ function upsertPersona(endpoint, persona) {
 }
 
 async function main() {
-  if (process.argv.length !== 2) throw new Error("引数を取らないコマンドです。");
+  const survey = process.argv.length === 3 && process.argv[2] === "--survey";
+  if (process.argv.length !== 2 && !survey) throw new Error("使える引数は --survey だけです。");
   if (!process.env.HISTRIO_URL?.trim()) throw new Error("HISTRIO_URL を指定してください。");
   const endpoint = histrioEndpoint(process.env.HISTRIO_URL.trim());
-  const templates = await readTemplates();
+  const templates = survey ? await readSurveyTemplates() : await readTemplates();
   let failed = 0;
   for (const template of templates) {
     try {

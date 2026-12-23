@@ -257,11 +257,11 @@ LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
         const std::string key = claude_parent_key(model, args.system, shared, args.conversationOnly);
         auto parent = parents_->get_or_create(key, [&]() -> std::optional<std::string> {
             const std::string parent_prompt = claude_parent_prompt(args.system, shared);
-            auto made = run_once(cli_args, parent_prompt, parent_prompt, model, timeout_ms, isolated, home);
+            auto made = run_once(cli_args, parent_prompt, loggable_prompt(args, parent_prompt), model, timeout_ms, isolated, home);
             return made.result.ok ? made.sessionId : std::nullopt;
         });
         if (parent) {
-            auto forked = run_once(claude_fork_args(cli_args, *parent), args.prompt.substr(shared.size()), prompt, model, timeout_ms,
+            auto forked = run_once(claude_fork_args(cli_args, *parent), args.prompt.substr(shared.size()), loggable_prompt(args, prompt), model, timeout_ms,
                                    isolated, home);
             if (forked.result.ok || forked.timedOut) return forked.result;
             // 親の記録が消えた・枝分かれを受け付けないなど。親を忘れて全文で送り直す。
@@ -269,7 +269,7 @@ LLMResult ClaudeCliClient::invoke(const LLMInvokeArgs& args) {
             parents_->evict(key);
         }
     }
-    return run_once(cli_args, prompt, prompt, model, timeout_ms, isolated, home, args.promptCache).result;
+    return run_once(cli_args, prompt, loggable_prompt(args, prompt), model, timeout_ms, isolated, home, args.promptCache).result;
 }
 
 std::string claude_cli_exit_error(int exit_code, const std::string& err, const std::string& out) {

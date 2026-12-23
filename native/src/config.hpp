@@ -63,6 +63,14 @@ struct DiscutereConfig {
         std::string host;
         std::string frontendUrl;
     } server;
+    /** Di 2.0 アンケート型の意見分析 (spec/feature/opinion-survey/DESIGN.md)。従来の議論とは別の入口。 */
+    struct {
+        bool enabled = true;
+        /** 空なら LLM の既定。 */
+        std::string model;
+        /** 1 調査で使う感想の上限 (0..400)。 */
+        double maxVoices = 120;
+    } opinionSurvey;
     /** 4 フロー共通の進行量設定 */
     struct Flow {
         double rounds = 0;

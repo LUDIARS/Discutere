@@ -31,6 +31,8 @@ LLM が呼ばれるのは **3 か所だけ** (①分類器 / ②ファシリテ�
 > **議論フロー (4 フロー) の再設計** は別ドメイン [flow/OVERVIEW.md](./flow/OVERVIEW.md)
 > (議論 / 改善 / 学習 / 壁打ち) に分離。本書の機構を踏まえた進行・配布資料・投票・
 > コスト計測の仕様はそちらを参照。
+>
+> **アンケート型の意見分析 (Di 2.0)** は議論とは別の入口 [feature/opinion-survey/DESIGN.md](./feature/opinion-survey/DESIGN.md)。
 
 ---
 

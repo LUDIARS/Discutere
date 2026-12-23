@@ -67,6 +67,16 @@ default < discutere.config.json < env
 
 → 詳細は [discord.md](discord.md) / [multi-server.md](multi-server.md)。
 
+## opinionSurvey (Di 2.0 アンケート型の意見分析)
+
+| キー | env | 既定 | 説明 |
+|---|---|---|---|
+| `opinionSurvey.enabled` | `DISCUTERE_OPINION_SURVEY_ENABLED` | `true` | `/survey` の画面と API を出すか。従来の議論には影響しない |
+| `opinionSurvey.model` | `DISCUTERE_OPINION_SURVEY_MODEL` | 空 | 聞き取りに使うモデル。空なら議論と同じ |
+| `opinionSurvey.maxVoices` | `DISCUTERE_OPINION_SURVEY_MAX_VOICES` | `120` | 1 回の調査で読む感想の目安 (0..400)。貼り付けた感想は 200 件まですべて使い、残りの枠を声の置き場から埋める。40 件ごとに LLM を 1 回呼ぶ |
+
+擬似人格は `HISTRIO_URL` の Histrio から読み、つながらなければ `data/opinion-survey/` の写しを使う。
+
 ## backup (S3)
 
 | config | env | 既定 | 説明 |
