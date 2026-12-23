@@ -27,10 +27,12 @@ struct Fit {
     double r2 = 0;
 };
 
-/** ロジスティック回帰 (IRLS、切片以外に弱いリッジ)。y は 0/1。cluster は行ごとの回答者番号。 */
-Fit fit_logistic(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge = 1.0);
+/** ロジスティック回帰 (IRLS、切片以外に弱いリッジ)。y は 0/1。cluster は行ごとの回答者番号。sample_weight は空なら全行 1.0。 */
+Fit fit_logistic(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge = 1.0,
+                 const std::vector<double>& sample_weight = {});
 
-/** 最小二乗 (同じリッジ)。 */
-Fit fit_linear(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge = 1.0);
+/** 最小二乗 (同じリッジ)。sample_weight は空なら全行 1.0。 */
+Fit fit_linear(const Matrix& x, const std::vector<double>& y, const std::vector<int>& cluster, double ridge = 1.0,
+               const std::vector<double>& sample_weight = {});
 
 } // namespace di::opinion_survey

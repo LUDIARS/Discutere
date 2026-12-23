@@ -6,6 +6,7 @@
 #include "check.hpp"
 #include "opinion_survey/calibration.hpp"
 #include "opinion_survey/diffusion.hpp"
+#include "opinion_survey/multidim.hpp"
 #include "opinion_survey/regression.hpp"
 #include "opinion_survey/rng.hpp"
 #include "opinion_survey/trend.hpp"
@@ -207,6 +208,90 @@ TEST_CASE("reality check needs enough voices and a clear side") {
     CHECK(check_axis(tags(0, 10), 0, 0.52).status == RealityStatus::unclear);
     CHECK(check_axis(tags(10, 6), 0, 0.55).status == RealityStatus::unclear);
     CHECK(check_axis(tags(2, 18), 1, 0.9).status == RealityStatus::unchecked);
+}
+
+TEST_CASE("finite-difference AME stays bounded in [-1, 1] even for strong slopes") {
+    SurveyRng rng(77);
+    Matrix x(600, 2);
+    std::vector<double> y;
+    std::vector<int> cluster;
+    for (std::size_t r = 0; r < 600; ++r) {
+        x.at(r, 0) = 1.0;
+        const double v = rng.uniform(-1.0, 1.0);
+        x.at(r, 1) = v;
+        const double p = 1.0 / (1.0 + std::exp(-6.0 * v));
+        y.push_back(rng.unit() < p ? 1.0 : 0.0);
+        cluster.push_back(static_cast<int>(r));
+    }
+    const auto fit = fit_logistic(x, y, cluster);
+    CHECK(fit.converged);
+    CHECK(fit.beta[1] > 4.0);
+    // 瞬時微分 (beta * 0.25) なら 1.0 を超えるが、有限差分 AME は必ず [-1, 1] に収まる。
+    CHECK(fit.ame[1] > 0.3 && fit.ame[1] <= 1.0);
+}
+
+TEST_CASE("weighted regression matches duplicated rows and weighted diffusion reflects market shares") {
+    const auto base = logistic_sample(100, 1, 19);
+    std::vector<double> weights(100, 1.0);
+    for (std::size_t i = 0; i < 50; ++i) weights[i] = 3.0;
+
+    // 前半 50 行を 3 倍に複製した行列と比較する。
+    Matrix dup_x(200, base.x.cols);
+    std::vector<double> dup_y;
+    std::vector<int> dup_cluster;
+    std::size_t row = 0;
+    for (std::size_t i = 0; i < 100; ++i) {
+        const int copies = i < 50 ? 3 : 1;
+        for (int k = 0; k < copies; ++k, ++row) {
+            for (std::size_t c = 0; c < base.x.cols; ++c) dup_x.at(row, c) = base.x.at(i, c);
+            dup_y.push_back(base.y[i]);
+            dup_cluster.push_back(static_cast<int>(row));
+        }
+    }
+    const auto w_log = fit_logistic(base.x, base.y, base.cluster, 0.0, weights);
+    const auto d_log = fit_logistic(dup_x, dup_y, dup_cluster, 0.0);
+    CHECK(w_log.converged && d_log.converged);
+    for (std::size_t c = 0; c < base.x.cols; ++c) CHECK(near(w_log.beta[c], d_log.beta[c], 1e-4));
+
+    const auto w_lin = fit_linear(base.x, base.y, base.cluster, 0.0, weights);
+    const auto d_lin = fit_linear(dup_x, dup_y, dup_cluster, 0.0);
+    CHECK(w_lin.converged && d_lin.converged);
+    for (std::size_t c = 0; c < base.x.cols; ++c) CHECK(near(w_lin.beta[c], d_lin.beta[c], 1e-5));
+
+    // 均等標本 (10 人 + 10 人) に 90% : 10% の市場重みを掛けた普及率。
+    std::vector<std::optional<double>> th;
+    std::vector<double> dw;
+    for (int i = 0; i < 10; ++i) { th.push_back(0.0); dw.push_back(1.8); }
+    for (int i = 0; i < 10; ++i) { th.push_back(std::nullopt); dw.push_back(0.2); }
+    const auto diff = analyze_diffusion(th, dw);
+    CHECK(near(diff.reach, 0.9, 1e-9));
+    CHECK(near(diff.groups[5], 0.1, 1e-9));
+}
+
+TEST_CASE("PLS regression separates collinear signal columns from noise via VIP") {
+    SurveyRng rng(123);
+    Matrix x(240, 4);
+    std::vector<double> y(240, 0.0);
+    for (std::size_t r = 0; r < 240; ++r) {
+        const double latent = rng.normal();
+        x.at(r, 0) = latent + 0.15 * rng.normal();
+        x.at(r, 1) = 0.9 * latent + 0.15 * rng.normal();  // 強い多重共線性
+        x.at(r, 2) = rng.normal();                       // ノイズ
+        x.at(r, 3) = rng.normal();                       // ノイズ
+        y[r] = 2.0 * x.at(r, 0) + 1.5 * x.at(r, 1) + 0.3 * rng.normal();
+    }
+    const auto pls = fit_pls(x, y, {}, 3);
+    CHECK(pls.components >= 1);
+    CHECK(pls.yVariance[0] > 0.6);
+    CHECK(pls.vip[0] > 1.0 && pls.vip[1] > 1.0);
+    CHECK(pls.vip[2] < 0.7 && pls.vip[3] < 0.7);
+}
+
+TEST_CASE("classify_support requires consistent band slope for front_only and majority_led") {
+    // 傾きがフラットまたは逆向きの帯は front_only / majority_led に誤分類しない。
+    CHECK(classify_support({{0.25, 0.25, 0.25, 0.25, 0.25}, 0.55, 0.30, false, false, 1.0}) == SupportPattern::tailwind);
+    CHECK(classify_support({{0.3, -0.2, 0.2, -0.2, 0.3}, 0.45, 0.30, false, false, 1.0}) != SupportPattern::front_only);
+    CHECK(classify_support({{0.3, -0.2, 0.2, -0.2, 0.3}, 0.45, 0.30, false, false, 1.0}) != SupportPattern::majority_led);
 }
 
 DI_TEST_MAIN()

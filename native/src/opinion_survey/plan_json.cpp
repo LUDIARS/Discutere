@@ -121,13 +121,15 @@ Json to_json(const Plan& plan) {
     for (const auto& a : plan.axes) {
         Json stakes = Json::array();
         for (const auto& s : a.stakes) stakes.push_back({{"concern", s.concern}, {"effect", s.effect}});
-        axes.push_back({{"id", a.id}, {"label", a.label}, {"low", a.low}, {"high", a.high}, {"statusQuo", a.statusQuo}, {"why", a.why},
-                        {"stakes", stakes}});
+        axes.push_back({{"id", a.id}, {"label", a.label}, {"low", a.low}, {"high", a.high}, {"statusQuo", a.statusQuo},
+                        {"why", a.why}, {"stakes", stakes}, {"goalEffect", a.goalEffect}});
     }
     for (const auto& p : plan.policies) {
         Json levels = Json::object(), effects = Json::array();
         for (std::size_t a = 0; a < plan.axes.size(); ++a) levels[plan.axes[a].id] = p.levels[a];
-        for (const auto& e : p.sideEffects) effects.push_back({{"label", e.label}, {"segment", e.segmentId}, {"strength", e.strength}});
+        for (const auto& e : p.sideEffects)
+            effects.push_back({{"label", e.label}, {"segment", e.segmentId}, {"strength", e.strength},
+                               {"scope", e.scope.empty() ? std::string("external") : e.scope}});
         policies.push_back({{"id", p.id}, {"label", p.label}, {"levels", levels}, {"optional", p.optional}, {"sideEffects", effects}});
     }
     for (const auto& s : plan.segments) {
@@ -141,7 +143,28 @@ Json to_json(const Plan& plan) {
             rules.push_back({{"segment", plan.segments[s].id}, {"axis", plan.axes[a].id}, {"pull", cell.pull},
                              {"spread", cell.spread}, {"basis", cell.basis}});
         }
-    return Json{{"topic", plan.topic}, {"axes", axes}, {"policies", policies}, {"segments", segments}, {"rules", rules}};
+    Json out{{"topic", plan.topic}, {"axes", axes}, {"policies", policies}, {"segments", segments}, {"rules", rules}};
+    if (!plan.markets.empty()) {
+        Json markets = Json::array();
+        for (const auto& m : plan.markets) {
+            Json entry{{"id", m.id}, {"label", m.label}, {"marketShare", m.marketShare}};
+            if (!m.segmentShares.empty()) {
+                Json seg = Json::object();
+                for (std::size_t s = 0; s < plan.segments.size() && s < m.segmentShares.size(); ++s)
+                    seg[plan.segments[s].id] = m.segmentShares[s];
+                entry["segmentShares"] = std::move(seg);
+            }
+            if (!m.traitShift.empty()) {
+                Json shift = Json::object();
+                for (std::size_t i = 0; i < RESPONDENT_AXES.size() && i < m.traitShift.size(); ++i)
+                    shift[std::string(RESPONDENT_AXES[i].id)] = m.traitShift[i];
+                entry["traitShift"] = std::move(shift);
+            }
+            markets.push_back(std::move(entry));
+        }
+        out["markets"] = std::move(markets);
+    }
+    return out;
 }
 
 Plan plan_from_json(const Json& json) {
@@ -151,7 +174,8 @@ Plan plan_from_json(const Json& json) {
     for (const auto& raw : json_array(json, "axes")) {
         if (plan.axes.size() >= 8) throw std::runtime_error("施策の軸は 8 本までです");
         PolicyAxis axis{identifier(raw), text(raw, "label", 40), text(raw, "low", 60), text(raw, "high", 60),
-                        number(raw, "statusQuo", -1, 1), text(raw, "why", 200, false), {}};
+                        number(raw, "statusQuo", -1, 1), text(raw, "why", 200, false), {}, 0.0};
+        if (raw.contains("goalEffect")) axis.goalEffect = number(raw, "goalEffect", -1, 1);
         for (const auto& stake : json_array(raw, "stakes")) {
             if (axis.stakes.size() >= 8) throw std::runtime_error("関心は 1 軸 8 件までです");
             axis.stakes.push_back({identifier(stake, "concern"), number(stake, "effect", -1, 1)});
@@ -167,14 +191,21 @@ Plan plan_from_json(const Json& json) {
     }
     for (const auto& raw : json_array(json, "policies")) {
         if (plan.policies.size() >= 12) throw std::runtime_error("施策は 12 件までです");
-        Policy policy{identifier(raw), text(raw, "label", 80), {}, {}};
+        Policy policy{identifier(raw), text(raw, "label", 80), {}, {}, 0.0};
         const auto& levels = json_object(raw, "levels");
         for (const auto& axis : plan.axes) policy.levels.push_back(number(levels, axis.id, -1, 1));
         for (const auto& effect : json_array(raw, "sideEffects")) {
             if (policy.sideEffects.size() >= 6) throw std::runtime_error("副作用は 1 施策 6 件までです");
             auto segment = str::trim(json_string(effect, "segment"));
             if (segment == "all") segment.clear();
-            policy.sideEffects.push_back({text(effect, "label", 100), std::move(segment), number(effect, "strength", 0, 2)});
+            std::string scope = "external";
+            if (effect.contains("scope") && !effect["scope"].is_null()) {
+                scope = str::trim(json_string(effect, "scope"));
+                if (scope.empty()) scope = "external";
+                if (scope != "personal" && scope != "external")
+                    throw std::runtime_error("副作用の scope は personal か external にしてください");
+            }
+            policy.sideEffects.push_back({text(effect, "label", 100), std::move(segment), number(effect, "strength", 0, 2), std::move(scope)});
         }
         if (raw.contains("optional")) policy.optional = number(raw, "optional", 0, 1);
         plan.policies.push_back(std::move(policy));
@@ -194,6 +225,23 @@ Plan plan_from_json(const Json& json) {
             seen[si * plan.axes.size() + ai] = true;
         }
         if (!std::ranges::all_of(seen, [](bool v) { return v; })) throw std::runtime_error("経験則表に埋まっていないマスがあります");
+    }
+    for (const auto& raw : json_array(json, "markets")) {
+        if (plan.markets.size() >= static_cast<std::size_t>(MAX_MARKETS)) throw std::runtime_error("市場は 6 個までです");
+        Market m;
+        m.id = identifier(raw);
+        m.label = text(raw, "label", 60);
+        m.marketShare = number(raw, "marketShare", 0, 1);
+        if (raw.contains("segmentShares") && raw["segmentShares"].is_object()) {
+            const auto& seg = raw["segmentShares"];
+            for (const auto& s : plan.segments) m.segmentShares.push_back(number(seg, s.id, 0, 1));
+        }
+        if (raw.contains("traitShift") && raw["traitShift"].is_object()) {
+            const auto& shift = raw["traitShift"];
+            for (const auto& axis : RESPONDENT_AXES)
+                m.traitShift.push_back(shift.contains(axis.id) ? number(shift, axis.id, -1, 1) : 0.0);
+        }
+        plan.markets.push_back(std::move(m));
     }
     return plan;
 }
@@ -269,32 +317,89 @@ Json result_to_json(const SurveyResult& result) {
     for (const auto& a : result.ablations)
         ablations.push_back({{"id", a.id}, {"label", a.label}, {"netChange", a.netChange}, {"effectChange", a.effectChange},
                              {"answersChanged", a.answersChanged}});
+
+    Json interactions = Json::array();
+    for (const auto& entry : result.multidim.interactions) {
+        interactions.push_back({{"respondentAxis", entry.respondentAxisId},
+                                {"policyAxis", entry.policyAxisId},
+                                {"effect", entry.effect}});
+    }
+    Json clusters = Json::array();
+    for (const auto& c : result.multidim.clusters) {
+        const std::string dom_id = c.dominantSegment < plan.segments.size() ? plan.segments[c.dominantSegment].id : "";
+        const std::string dom_label = c.dominantSegment < plan.segments.size() ? plan.segments[c.dominantSegment].label : "";
+        clusters.push_back({{"id", c.id},
+                            {"share", c.share},
+                            {"count", c.count},
+                            {"projection", c.projection},
+                            {"policyNet", c.policyNet},
+                            {"dominantSegment", dom_id},
+                            {"dominantSegmentLabel", dom_label}});
+    }
+    Json multidim{{"pls",
+                   {{"components", result.multidim.pls.components},
+                    {"columns", result.multidim.plsColumns},
+                    {"xVariance", result.multidim.pls.xVariance},
+                    {"yVariance", result.multidim.pls.yVariance},
+                    {"vip", result.multidim.pls.vip},
+                    {"beta", result.multidim.pls.beta}}},
+                  {"interactions", interactions},
+                  {"silhouette", result.multidim.silhouette},
+                  {"clusters", clusters},
+                  {"svdVariance", result.multidim.svdVariance},
+                  {"svdTopAxes", result.multidim.svdTopAxes}};
+
+    Json by_market = Json::array();
+    for (const auto& m : result.byMarket) {
+        Json mpolicies = Json::array();
+        for (const auto& mp : m.policies) {
+            mpolicies.push_back({{"id", plan.policies[mp.policy].id},
+                                 {"label", plan.policies[mp.policy].label},
+                                 {"support", interval_json(mp.support)},
+                                 {"neutral", interval_json(mp.neutral)},
+                                 {"against", interval_json(mp.against)},
+                                 {"net", interval_json(mp.net)}});
+        }
+        by_market.push_back({{"id", m.id},
+                             {"label", m.label},
+                             {"marketShare", m.marketShare},
+                             {"respondents", m.respondents},
+                             {"policies", std::move(mpolicies)}});
+    }
+
     return Json{{"engineVersion", ENGINE_VERSION},
                 {"respondents", result.panel.size()},
                 {"satisfied", interval_json(result.satisfied)},
                 {"policies", policies},
                 {"directions", directions},
                 {"ablations", ablations},
+                {"multidim", std::move(multidim)},
+                {"byMarket", std::move(by_market)},
                 {"fit",
                  {{"rows", result.fit.rows},
                   {"pseudoR2", result.fit.pseudoR2},
                   {"linearR2", result.fit.linearR2},
                   {"columns", result.fit.columns},
                   {"beta", result.fit.beta},
-                  {"se", result.fit.se}}},
+                  {"se", result.fit.se},
+                  {"convergedReplications", result.fit.convergedReplications},
+                  {"totalReplications", result.fit.totalReplications}}},
                 {"materialVoices", result.materialVoices},
                 {"holdoutVoices", result.holdoutVoices}};
 }
 
 std::string matrix_csv(const SurveyResult& result) {
     const auto& plan = result.blended;
+    const bool multi_market = !plan.markets.empty();
     std::string out = "respondent,segment,persona";
+    if (multi_market) out += ",market,sample_weight";
     for (const auto& axis : RESPONDENT_AXES) out += ",person_" + std::string(axis.id);
     out += ",item";
     for (const auto& axis : plan.axes) out += ",axis_" + axis.id;
     out += ",likert,approve,threshold\n";
     for (const auto& r : result.panel) {
         std::string head = std::to_string(r.id) + "," + plan.segments[r.segment].id + "," + std::to_string(r.persona);
+        if (multi_market) head += "," + r.marketId + "," + fixed(r.sampleWeight);
         for (const double v : r.traits) head += "," + fixed(v);
         int profile = 0;
         for (const auto& answer : r.answers) {

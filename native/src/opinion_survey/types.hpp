@@ -11,7 +11,14 @@
 namespace di::opinion_survey {
 
 /** 結果に残す計算の版。式・既定値を変えたら上げる。 */
-inline constexpr const char* ENGINE_VERSION = "di2-2026-12-22.5";
+inline constexpr const char* ENGINE_VERSION = "di2-2026-12-23.1";
+
+/** 統計的に誤差が飽和する固定母集団サイズ (Cochran 公式 + 最小層確保 + 多次元回帰基準)。 */
+inline constexpr int SINGLE_MARKET_RESPONDENTS = 600;       // 95% 誤差 ±4.0%、最小層 5% で 30 人確保
+inline constexpr int SINGLE_MARKET_REPL_RESPONDENTS = 400;  // 60 回リプリケーション用 (±4.9%)
+inline constexpr int PER_MARKET_RESPONDENTS = 400;          // 国・地域別: 1 市場あたり固定 400 人 (±4.9%)
+inline constexpr int PER_MARKET_REPL_RESPONDENTS = 250;     // 国・地域別のリプリケーション用
+inline constexpr int MAX_MARKETS = 6;                       // JP / NA / EU / CN / KR / OTHER の最大 6 市場
 
 /** 軸を high 側へ動かすと、Histrio の関心 1 つがどうなるか (+1 = 良くなる, -1 = 損なわれる)。 */
 struct AxisStake {
@@ -30,6 +37,8 @@ struct PolicyAxis {
     /** この軸を選んだ理由 (画面に出す)。 */
     std::string why;
     std::vector<AxisStake> stakes;
+    /** 求めるもの (goal: -1 気楽さ .. +1 達成) がこの軸の好みに効く強さ (-1..+1)。 */
+    double goalEffect = 0;
 };
 
 /** 施策が裏側で削るもの (構造評価指針 1「副作用ペアの原則」)。 */
@@ -39,6 +48,8 @@ struct SideEffect {
     std::string segmentId;
     /** 0..2 (効用から引く大きさ)。 */
     double strength = 0;
+    /** "personal" (使わなければ回避でき optional で軽減) | "external" (使わなくても全体へ波及。既定)。 */
+    std::string scope = "external";
 };
 
 struct Policy {
@@ -60,6 +71,18 @@ struct Segment {
     std::vector<double> profile;
 };
 
+/** 国・地域別の市場設定 (空なら単一市場モード)。 */
+struct Market {
+    std::string id;
+    std::string label;
+    /** 全体合算時のターゲット市場シェア (合計は使うときに 1 へ揃える)。 */
+    double marketShare = 1.0;
+    /** セグメント構成比の上書き (Plan::segments と同順。空なら Plan::segments の share を使う)。 */
+    std::vector<double> segmentShares;
+    /** 回答者軸 6 本の文化シフト (RESPONDENT_AXES と同順。空なら 0)。 */
+    std::vector<double> traitShift;
+};
+
 /** 経験則表の 1 マス: セグメントが軸のどちら側をどれだけ望むか。 */
 struct RuleCell {
     /** -2 (low を強く望む) .. +2 (high を強く望む)。 */
@@ -77,6 +100,8 @@ struct Plan {
     std::vector<Segment> segments;
     /** rules[segment][axis]。 */
     std::vector<std::vector<RuleCell>> rules;
+    /** 国・地域別モードの市場一覧 (空 = 単一市場)。最大 MAX_MARKETS。 */
+    std::vector<Market> markets;
 };
 
 /** Histrio の経験エンジンが持つ関心 1 つの強さ (0..1)。 */
@@ -148,12 +173,12 @@ struct Population {
 
 struct SurveyOptions {
     std::uint64_t seed = 20261222;
-    /** 本番 1 回ぶんの回答者数 (行列の書き出しと意見の束に使う)。 */
-    int respondents = 600;
+    /** 本番 1 回ぶんの回答者数 (単一市場既定 600 固定。国別モード時は 400 × 市場数)。 */
+    int respondents = SINGLE_MARKET_RESPONDENTS;
     /** 前提を揺らしてやり直す回数。区間はここから出す。 */
     int replications = 60;
-    /** 揺らし 1 回あたりの回答者数。 */
-    int replicationRespondents = 400;
+    /** 揺らし 1 回あたりの回答者数 (単一市場既定 400 固定。国別モード時は 250 × 市場数)。 */
+    int replicationRespondents = SINGLE_MARKET_REPL_RESPONDENTS;
     /** 1 人に見せる、軸をばらばらに組んだ仮の案の数。 */
     int randomProfiles = 6;
     /** 前提を揺らす幅 (±35%)。 */
@@ -187,6 +212,10 @@ struct Respondent {
     int id = 0;
     std::size_t segment = 0;
     std::size_t persona = 0;
+    /** 国・地域別モード時の市場 ID (単一市場では空)。 */
+    std::string marketId;
+    /** 事後重み付け (Post-stratification)。単一市場では 1.0。 */
+    double sampleWeight = 1.0;
     /** 答える人の軸の値。 */
     std::vector<double> traits;
     /** 施策の軸ごとの好み。 */

@@ -271,6 +271,108 @@ TEST_CASE("broken plans are refused") {
     CHECK_THROWS(run_survey(bad, {}, {}, 10, 2, 1));
     CHECK_THROWS(analyze(plan, 7, [](SurveyInput& in) { in.options.respondents = 1000000; }));
     CHECK_THROWS(analyze(plan, 7, [](SurveyInput& in) { in.material = voices(9, 1, 0, 1); }));
+
+    bad = plan;
+    bad.policies[0].sideEffects = {{"x", "", 0.5, "invalid_scope"}};
+    CHECK(!plan_problem(bad).empty());
+
+    bad = plan;
+    for (int i = 0; i < MAX_MARKETS + 1; ++i) bad.markets.push_back({"m" + std::to_string(i), "M", 0.1, {}, {}});
+    CHECK(!plan_problem(bad).empty());
+}
+
+TEST_CASE("goalEffect connects the goal axis to preferences and shows up in interactions") {
+    auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+    plan.axes[0].goalEffect = 1.0;
+    plan.segments[0].profile = {0, 0, 0, 0, 0.9, 0};   // 達成志向
+    plan.segments[1].profile = {0, 0, 0, 0, -0.9, 0};  // 気楽さ志向
+    const auto r = analyze(plan, 11);
+    CHECK(r.directions[0].bySegment[0].mid > 0.05);
+    CHECK(r.directions[0].bySegment[1].mid < -0.05);
+    const auto it = std::ranges::find_if(r.multidim.interactions, [](const InteractionEntry& e) {
+        return e.respondentAxisId == "goal" && e.policyAxisId == "x0";
+    });
+    CHECK(it != r.multidim.interactions.end());
+    CHECK(it->effect > 0.15);
+}
+
+TEST_CASE("personal side effects are mitigated by optional while external ones persist") {
+    auto plan = known_plan({{0.5, 0.0}, {0.5, 0.0}});
+    plan.policies[0].optional = 1.0;
+    plan.policies[0].sideEffects = {{"自己負担", "", 1.6, "personal"}};
+    const auto personal = analyze(plan, 13);
+
+    plan.policies[0].sideEffects = {{"全体の公平感が損なわれる", "", 1.6, "external"}};
+    const auto external = analyze(plan, 13);
+
+    CHECK(personal.policies[0].against.mid < external.policies[0].against.mid - 0.3);
+    CHECK(personal.policies[0].support.mid > external.policies[0].support.mid + 0.15);
+}
+
+TEST_CASE("Histrio script and experience personas are composed across both axes") {
+    auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+    plan.axes[0].stakes = {{"novelty", 1.0}};
+    const std::vector<double> pos_shift{0.8, 0, 0, 0, 0, 0};
+    const std::vector<double> neg_shift{-0.8, 0, 0, 0, 0, 0};
+    const std::vector<double> flat(RESPONDENT_AXES.size(), 0.0);
+    const std::vector<PersonaTrait> both{
+        {"s_pos", "脚本+", "bundled", "1", pos_shift, {}},
+        {"s_neg", "脚本-", "bundled", "1", neg_shift, {}},
+        {"e_hi", "経験+", "bundled", "1", flat, {{"novelty", 1.0, 1.0}}},
+        {"e_lo", "経験-", "bundled", "1", flat, {{"novelty", 0.0, 0.0}}},
+    };
+    const auto composed = run_survey(plan, {both, {}}, {}, 1000, 2, 17);
+    const auto plain = run_survey(plan, {}, {}, 1000, 2, 17);
+    const auto var_trait0 = [](const std::vector<Respondent>& p) {
+        double s = 0, sq = 0;
+        for (const auto& r : p) { s += r.traits[0]; sq += r.traits[0] * r.traits[0]; }
+        const double m = s / static_cast<double>(p.size());
+        return sq / static_cast<double>(p.size()) - m * m;
+    };
+    // 脚本シフトによる特性分散増と、経験関心による好み分化の両方が同時に効いている。
+    CHECK(var_trait0(composed) > var_trait0(plain) + 0.05);
+    double hi_pref = 0, lo_pref = 0, hi_n = 0, lo_n = 0;
+    for (const auto& r : composed) {
+        if (r.persona == 2) { hi_pref += r.preference[0]; ++hi_n; }
+        if (r.persona == 3) { lo_pref += r.preference[0]; ++lo_n; }
+    }
+    CHECK(hi_n > 200 && lo_n > 200);
+    CHECK(hi_pref / hi_n > lo_pref / lo_n + 0.4);
+}
+
+TEST_CASE("multi-market mode uses fixed per-market sizing and post-stratification weights") {
+    auto plan = known_plan({{1.6, 0.0}, {-1.6, 0.0}});
+    // JP (シェア 80%) は賛成派セグメント 0 が 9 割、NA (シェア 20%) は反対派セグメント 1 が 9 割。
+    plan.markets = {
+        {"jp", "日本", 0.8, {0.9, 0.1}, {}},
+        {"na", "北米", 0.2, {0.1, 0.9}, {}},
+    };
+    SurveyInput in;
+    in.plan = plan;
+    in.options.seed = 21;
+    in.options.replications = 20;  // 既定の単一市場人数 600/400 → 2 市場で 800/500 へ自動展開される
+    const auto r = analyze_survey(in);
+
+    CHECK_EQ(r.panel.size(), static_cast<std::size_t>(PER_MARKET_RESPONDENTS * 2));
+    CHECK_EQ(r.byMarket.size(), 2u);
+    CHECK_EQ(r.byMarket[0].respondents, PER_MARKET_RESPONDENTS);
+    CHECK_EQ(r.byMarket[1].respondents, PER_MARKET_RESPONDENTS);
+    CHECK(r.byMarket[0].policies[0].net.mid > 0.25);
+    CHECK(r.byMarket[1].policies[0].net.mid < -0.25);
+    // 均等抽出 (400 vs 400) でも市場シェア 80:20 の事後重みにより全体は賛成優勢になる。
+    CHECK(r.policies[0].support.mid > r.policies[0].against.mid + 0.15);
+}
+
+TEST_CASE("multidim analysis discovers polarized clusters and explains variance with SVD") {
+    const auto r = analyze(known_plan({{1.8, -1.2}, {-1.8, 1.2}}), 31);
+    CHECK(r.multidim.pls.components >= 1);
+    CHECK_EQ(r.multidim.pls.vip.size(), r.multidim.plsColumns.size());
+    CHECK(r.multidim.clusters.size() >= 2u);
+    CHECK(r.multidim.silhouette > 0.15);
+    CHECK(r.multidim.svdVariance[0] > 0.25);
+    double share_sum = 0;
+    for (const auto& c : r.multidim.clusters) share_sum += c.share;
+    CHECK(std::abs(share_sum - 1.0) < 1e-6);
 }
 
 DI_TEST_MAIN()

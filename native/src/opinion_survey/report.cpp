@@ -92,6 +92,66 @@ std::string survey_report(const std::string& topic, const Json& result) {
     for (const auto& d : json_array(result, "directions"))
         out += "- **" + json_string(d, "label") + "を「" + json_string(d, "toward") + "」へ:** " + clear_segments(d) + "\n";
 
+    if (const auto& md = json_object(result, "multidim"); !md.empty()) {
+        out += "\n## 多次元構造分析 (PLS・交互作用・派閥クラスタ)\n\n";
+        const auto& pls = json_object(md, "pls");
+        const auto& cols = json_array(pls, "columns");
+        const auto& vips = json_array(pls, "vip");
+        std::string top_vips;
+        for (std::size_t i = 0; i < cols.size() && i < vips.size(); ++i) {
+            if (!cols[i].is_string() || !vips[i].is_number()) continue;
+            const double v = vips[i].get<double>();
+            if (v < 1.0) continue;
+            top_vips += (top_vips.empty() ? "" : "、") + cols[i].get<std::string>() + " (VIP " +
+                        js_number_to_string(std::round(v * 100) / 100.0) + ")";
+        }
+        if (!top_vips.empty()) out += "- **主要因 (PLS VIP ≥ 1.0):** " + top_vips + "\n";
+
+        std::string top_inter;
+        int inter_shown = 0;
+        for (const auto& inter : json_array(md, "interactions")) {
+            const double eff = json_number(inter, "effect");
+            if (std::abs(eff) < 0.08 || inter_shown >= 5) break;
+            top_inter += (top_inter.empty() ? "" : "、") + json_string(inter, "respondentAxis") + " × " +
+                         json_string(inter, "policyAxis") + " (" + (eff > 0 ? "+" : "") +
+                         js_number_to_string(std::round(eff * 100) / 100.0) + ")";
+            ++inter_shown;
+        }
+        if (!top_inter.empty()) out += "- **強い交互作用 (回答者軸 × 施策軸):** " + top_inter + "\n";
+
+        const auto& clusters = json_array(md, "clusters");
+        if (!clusters.empty()) {
+            const double sil = json_number(md, "silhouette");
+            const auto& svd = json_array(md, "svdVariance");
+            const double svd_sum = (svd.size() >= 2 && svd[0].is_number() && svd[1].is_number())
+                                       ? (svd[0].get<double>() + svd[1].get<double>())
+                                       : 0.0;
+            out += "- **発見された意見クラスタ (球面 k-means):** " + std::to_string(clusters.size()) + " 派閥 (シルエット係数 " +
+                   js_number_to_string(std::round(sil * 100) / 100.0) + "、SVD 上位 2 主成分の累積寄与率 " + pct(svd_sum) + ")\n";
+            for (const auto& c : clusters) {
+                out += "  - クラスタ " + std::to_string(json_int(c, "id") + 1) + ": " + pct(json_number(c, "share")) +
+                       " (" + std::to_string(json_int(c, "count")) + " 人、主構成層: " +
+                       json_string(c, "dominantSegmentLabel") + ")\n";
+            }
+        }
+    }
+
+    if (const auto& markets = json_array(result, "byMarket"); !markets.empty()) {
+        out += "\n## 市場別の賛否 (賛成 - 反対)\n\n| 市場 | シェア | 標本数 |";
+        std::string mrule = "|---|---|---|";
+        for (const auto& p : policies) {
+            out += " " + cell(json_string(p, "label")) + " |";
+            mrule += "---|";
+        }
+        out += "\n" + mrule + "\n";
+        for (const auto& m : markets) {
+            out += "| " + cell(json_string(m, "label")) + " | " + pct(json_number(m, "marketShare")) + " | " +
+                   std::to_string(json_int(m, "respondents")) + " |";
+            for (const auto& mp : json_array(m, "policies")) out += " " + range(json_object(mp, "net"), true) + " |";
+            out += "\n";
+        }
+    }
+
     const auto& writing = json_object(result, "writing");
     if (!json_array(writing, "proposals").empty()) {
         out += "\n## 提案\n";
@@ -115,9 +175,22 @@ std::string survey_report(const std::string& topic, const Json& result) {
     out += "\n## 限界\n\n- 答えたのは擬似人格で、実在の遊び手ではない。割合は「この前提ならこうなる」という読み方をする。\n"
            "- 回帰は、経験則表・感想・人格に入れたものしか返せない。上の「決めているもの」で LLM の経験則の割合が大きいほど、LLM の思い込みに近い。\n";
     if (checked) out += "- 照合に使った感想は、感想を書く人の声で、遊び手全体の比率ではない。\n";
-    if (const auto& cross = json_object(result, "crossCheck"); !cross.empty())
+    if (const auto& fit = json_object(result, "fit"); !fit.empty()) {
+        const auto conv = json_int(fit, "convergedReplications", 0);
+        const auto tot = json_int(fit, "totalReplications", 0);
+        if (tot > 0 && conv < tot) {
+            out += "- やり直しのうち回帰が収束したのは " + std::to_string(conv) + " / " + std::to_string(tot) +
+                   " 回（未収束の回は 0 で埋めず除外）。\n";
+        }
+    }
+    if (const auto& cross = json_object(result, "crossCheck"); !cross.empty()) {
         out += "- 擬似人格に直接答えさせた " + js_number_to_string(json_number(cross, "respondents")) + " 人との見比べでは、賛否の側の一致は " +
                pct(json_number(cross, "sameSide")) + "。どちらも LLM が元なので、正しさの証明にはならない。\n";
+        if (const auto rho = json_opt_number(cross, "rankCorrelation"); rho && *rho < 0.3) {
+            out += "- **警告:** 直接回答との施策順位相関が低い (Spearman ρ = " +
+                   js_number_to_string(std::round(*rho * 100) / 100.0) + ")。経験則表や副作用の前提を再点検すること。\n";
+        }
+    }
     if (const auto& who = json_object(result, "personas"); !who.empty()) {
         const auto from = [&](const char* source, const char* version) {
             return (json_string(who, source) == "histrio" ? "Histrio から読んだ" : "同梱の写し") + (" (" + json_string(who, version) + ")");

@@ -38,9 +38,12 @@ inline constexpr std::size_t EXPERIENCE_AXIS = 5;
 inline constexpr std::size_t NOVELTY_AXIS = 0;
 /** 声の大きい人を見分ける軸。 */
 inline constexpr std::size_t INVOLVEMENT_AXIS = 3;
+/** 求めるもの (気楽さ・体験 ↔ 達成・上達) の軸。 */
+inline constexpr std::size_t GOAL_AXIS = 4;
 
 static_assert(RESPONDENT_AXES[EXPERIENCE_AXIS].id == "experience");
 static_assert(RESPONDENT_AXES[NOVELTY_AXIS].id == "novelty");
 static_assert(RESPONDENT_AXES[INVOLVEMENT_AXIS].id == "involvement");
+static_assert(RESPONDENT_AXES[GOAL_AXIS].id == "goal");
 
 } // namespace di::opinion_survey

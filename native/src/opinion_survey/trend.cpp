@@ -65,6 +65,7 @@ std::string_view pattern_label(SupportPattern pattern) {
 
 SupportPattern classify_support(const SupportShape& shape) {
     constexpr double kClear = 0.10;
+    constexpr double kSlope = 0.05;
     if (shape.support >= 0.35 && shape.against >= 0.35) return SupportPattern::polarized;
     if (shape.signShare < SURE) return SupportPattern::undecided;
     if (shape.support > shape.against && shape.segmentAgainst) return SupportPattern::costly;
@@ -72,8 +73,9 @@ SupportPattern classify_support(const SupportShape& shape) {
     const auto& net = shape.netByBand;
     if (std::ranges::all_of(net, [](double v) { return v >= kClear; })) return SupportPattern::tailwind;
     if (std::ranges::all_of(net, [](double v) { return v <= -kClear; })) return SupportPattern::headwind;
-    if (net.front() >= kClear && net.back() <= 0) return SupportPattern::front_only;
-    if (net.back() >= kClear && net.front() <= 0) return SupportPattern::majority_led;
+    const double slope = theil_sen({net.begin(), net.end()});
+    if (net.front() >= kClear && net.back() <= 0 && slope <= -kSlope) return SupportPattern::front_only;
+    if (net.back() >= kClear && net.front() <= 0 && slope >= kSlope) return SupportPattern::majority_led;
     return SupportPattern::mild;
 }
 
