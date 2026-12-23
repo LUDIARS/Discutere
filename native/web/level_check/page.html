@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>レベルチェック — Discutere</title>
+<style>
+ :root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--fg:#191919;--muted:#666;--line:#e7e7e7;--base:#c2c2c2;--accent:#1f6fc4;--bad:#c62f30}
+ @media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--fg:#efefef;--muted:#9c9c9c;--line:#303030;--base:#474747;--accent:#5aa5f0;--bad:#f08080}}
+ *{box-sizing:border-box} body{font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:var(--page);color:var(--fg)}
+ .wrap{max-width:860px;margin:0 auto;padding:28px 20px 80px} a{color:var(--accent)} h1{font-size:20px;margin:6px 0 2px} h2{font-size:16px;margin:28px 0 8px} h3{font-size:14px;margin:0 0 6px}
+ .sub{color:var(--muted);font-size:13px;margin:0 0 16px} .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px}
+ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 2px} textarea{width:100%;min-height:110px;resize:vertical;background:var(--surface);color:var(--fg);border:1px solid var(--base);border-radius:8px;padding:8px 10px;font:inherit} #extra{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+ button{background:var(--accent);color:var(--surface);border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer;margin-top:12px} button:disabled{opacity:.5;cursor:default} :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0} dt{color:var(--muted);white-space:nowrap} dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap} .err{color:var(--bad)} [hidden]{display:none!important}
+</style></head><body><div class="wrap">
+ <a href="/">← トップへ</a>
+ <h1>レベルチェック</h1>
+ <p class="sub">場面の配置・技能・予測しやすさを 1 回だけ診断し、食い違いと足りない条件を出します。議論は始まらず、内容も保存しません。</p>
+ <form id="form" class="card">
+  <label for="level">場面の説明 (配置・遭遇・ルール・目指す体験)</label><textarea id="level" required maxlength="20000"></textarea>
+  <label for="baseline">比べる場面 (任意)</label><textarea id="baseline" maxlength="20000"></textarea>
+  <label for="extra">参考資料と数値の模型 (任意。references / playModel を含む JSON)</label><textarea id="extra" spellcheck="false"></textarea>
+  <button id="run">診断する</button>
+ </form>
+ <p id="message" role="status"></p>
+ <section id="result" hidden>
+  <h2>食い違い</h2><div id="differences"></div>
+  <h2>設計の不足</h2><div id="gaps"></div>
+ </section>
+<script>
+const $ = (id) => document.getElementById(id);
+const STATUS = { consistent: "整合", inconsistent: "不整合", unknown: "不明" };
+const CAUSE = { mechanics: "ルール", level: "場面", both: "両方", unknown: "不明" };
+function say(text, bad) { $("message").textContent = text; $("message").className = bad ? "err" : ""; }
+function row(list, name, value) {
+  if (!value || (Array.isArray(value) && !value.length)) return;
+  const dt = document.createElement("dt"), dd = document.createElement("dd");
+  dt.textContent = name; dd.textContent = Array.isArray(value) ? value.join("\n") : value;
+  list.append(dt, dd);
+}
+function side(s) {
+  if (!s) return "";
+  const quotes = (s.evidence || []).map(e => "「" + e.quote + "」 (" + e.referenceId + ")");
+  return [s.text, ...quotes].filter(Boolean).join("\n");
+}
+function show(root, items) {
+  root.textContent = "";
+  if (!items.length) { root.textContent = "見つかりませんでした。"; return; }
+  for (const f of items) {
+    const card = document.createElement("div"), title = document.createElement("h3"), list = document.createElement("dl");
+    card.className = "card"; title.textContent = f.target || "対象なし";
+    row(list, "判定", STATUS[f.status] || f.status);
+    row(list, "原因の所在", CAUSE[f.causeDomain] || f.causeDomain);
+    row(list, "左", side(f.left)); row(list, "右", side(f.right));
+    row(list, "条件", f.conditions); row(list, "わかっていないこと", f.unknowns);
+    // 数値の範囲など、種類ごとの項目はそのままの形で見せる。
+    const known = new Set(["target", "status", "causeDomain", "left", "right", "conditions", "unknowns"]);
+    for (const [k, v] of Object.entries(f)) if (!known.has(k)) row(list, k, typeof v === "string" ? v : JSON.stringify(v, null, 1));
+    card.append(title, list); root.append(card);
+  }
+}
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {};
+  if ($("extra").value.trim()) {
+    let extra;
+    try { extra = JSON.parse($("extra").value); } catch { say("参考資料の JSON を読めません", true); return; }
+    if (!extra || typeof extra !== "object" || Array.isArray(extra)) { say("参考資料は { } で囲んだ JSON にしてください", true); return; }
+    Object.assign(body, extra);
+  }
+  body.levelText = $("level").value;
+  if ($("baseline").value.trim()) body.baselineText = $("baseline").value;
+  $("run").disabled = true; $("result").hidden = true; say("診断しています… (1 分ほどかかることがあります)");
+  const res = await fetch("/api/level-check", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then(r => r.json()).catch(() => null);
+  $("run").disabled = false;
+  if (!res || !res.ok) { say((res && res.error) || "通信に失敗しました", true); return; }
+  say("");
+  show($("differences"), res.result.logic_differences || []);
+  show($("gaps"), res.result.design_gap || []);
+  $("result").hidden = false;
+});
+</script>
+</div></body></html>

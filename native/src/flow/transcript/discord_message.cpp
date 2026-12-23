@@ -10,18 +10,7 @@
 
 namespace di::flow::transcript {
 
-/** スレッド id の長さの上限 (Discord の snowflake は 20 桁以下。余裕を見て切る)。 */
-constexpr std::size_t kMaxThreadIdInName = 64;
-
-std::string transcript_file_name(const std::string& thread_id) {
-    std::string safe;
-    for (const char c : thread_id.substr(0, kMaxThreadIdInName)) {
-        const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_';
-        safe.push_back(ok ? c : '_');
-    }
-    if (safe.empty()) safe = "thread";
-    return "discussion-" + safe + ".html";
-}
+std::string transcript_file_name(const std::string& thread_id) { return transcript_file_stem(thread_id.empty() ? "thread" : thread_id) + ".html"; }
 
 TranscriptMessage build_transcript_message(const TranscriptMessageInput& input) {
     TranscriptSnapshot snap = load_transcript_snapshot(input.sessionId);

@@ -61,6 +61,8 @@ struct WebPaperReview {
     std::optional<double> rounds;
     std::optional<double> turnsPerRound;
     std::optional<std::vector<std::string>> personaIds;
+    /** 声を混ぜる類似ゲーム。 */
+    std::vector<std::string> similarGames;
     /** 草案構築が完了したか (false の間はブラウザは待つ)。 */
     bool ready = false;
     /** 構築失敗時のメッセージ (あれば)。 */
@@ -299,6 +301,36 @@ std::string strip_heading_marker(const std::string& s);
 http::Response handle_crawl(http::Request& req);
 
 http::Response handle_revert(http::Request& req);
+
+http::Response handle_enrich(http::Request& req);
+
+http::Response handle_redo(http::Request& req);
+
+http::Response handle_rediscuss(http::Request& req);
+
+http::Response handle_transcript(http::Request& req);
+
+/** 名前の並び (配列、または改行・カンマ・「」区切りの文字列) を重複なしで limit 件まで読む。 */
+std::vector<std::string> parse_name_list(const Json* raw, std::size_t limit);
+
+struct CollectVoicesInput {
+    std::string sessionId;
+    std::string theme;
+    std::string gameTitle;
+    FlowKind flow;
+    std::vector<FlowTag> tags;
+    std::vector<std::string> similarGames;
+};
+
+struct CollectedVoices {
+    /** ゲームごとに均等に混ぜた検索。集まらなければ空 (既存の検索を使う)。 */
+    VoiceLookup lookup;
+    /** ゲームごとの収集結果 (画面に出す文)。 */
+    std::vector<std::string> reports;
+};
+
+/** 議題のゲームと類似ゲームのユーザーの声を集める。失敗・機密/内部は空を返す (議論は止めない)。 */
+CollectedVoices collect_session_voices(const CollectVoicesInput& input, const FlowWebDeps& d);
 
 http::Response handle_approve(http::Request& req);
 

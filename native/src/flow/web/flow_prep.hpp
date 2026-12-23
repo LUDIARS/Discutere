@@ -21,6 +21,7 @@
 #include "flow/notion_link.hpp"
 #include "flow/spec_source.hpp"
 #include "flow/tags.hpp"
+#include "flow/user_voices/runtime.hpp"
 #include "flow/voice_cache.hpp"
 #include "persona_engine/llm/client.hpp"
 
@@ -54,6 +55,8 @@ struct FlowWebDeps {
     NotionUrlCrawler notionCrawler;
     /** Anatomia CLI (既定 default_anatomia_cli_runner)。 */
     anatomia::AnatomiaCliRunner anatomiaRunner;
+    /** ユーザーの声の収集 (既定 user_voices::prepare_user_voices。Steam / Voluptas へ出る)。 */
+    std::function<user_voices::PreparedUserVoices(const user_voices::PrepareUserVoicesArgs&)> prepareUserVoices;
 };
 
 std::optional<std::string> resolve_youtube_api_key(const FlowWebDeps& d);

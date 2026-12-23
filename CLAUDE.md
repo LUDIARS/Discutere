@@ -361,6 +361,11 @@ bot 名義で締める (収束時 `finalizeForumPost` で lock+archive+まとめ
   前提を揺らしたやり直しから出し、感想の半分は照合専用。教科書の普及比率は当てはめない。本体 `native/src/opinion_survey/`
   (計算部は JSON・DB・LLM に依存しない)。答える人の軸の表は `respondent_axes.hpp`。設定 `opinionSurvey`。
 
+- **Web だけで議論を続ける操作 (2026-12-24)**: `/flow` に、止まった議論のやり直し (`/redo`)・再議論の下書き (`/rediscuss`)・
+  HTML / まとめの保存 (`/transcript`)・ペーパーへの材料追加 (`/paper/enrich`)・開始時の「似ているゲーム」欄を置いた
+  (`spec/feature/flow/optional-voices-rediscussion.md`、`user-voices.md`)。レベル診断は `/level-check` 画面
+  (`native/src/api/level_check_routes.cpp`)。Discord と同じ処理を Discord なしで使うための入口。
+
 - **ペーパーの使い回し (2026-10-13, `spec/feature/flow/paper-reuse.md`)**: 既存ペーパーを議論番号で指定すると
   (Discord はスレッド名/starter の「ペーパー#12」、Web は開始フォームの「使い回すペーパー番号」)、メカニクス・ゲーム内容・
   保存した声を新しいペーパーへ引き継ぎ、声は集め直さない (ユーザーの声の収集・情報ゲートを省く)。声は草案作成時と

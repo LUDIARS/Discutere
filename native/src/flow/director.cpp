@@ -19,6 +19,7 @@
 #include "flow/persona_setup.hpp"
 #include "flow/persona_turn.hpp"
 #include "flow/round_summary.hpp"
+#include "flow/running_sessions.hpp"
 #include "flow/turn_scheduler.hpp"
 #include "lib/sentiment_core/js_number.hpp"
 
@@ -227,6 +228,7 @@ FlowDirectorResult run_flow(persona_engine::LLMClient& llm, const std::string& t
     const RoundEvaluator evaluate_round = options.evaluateRound ? options.evaluateRound : make_default_evaluator(rng);
 
     const std::string session_id = options.sessionId ? *options.sessionId : crypto::uuid_v4();
+    const RunningSession running(session_id);
     const bool is_local = cfg.llm.backend == "local";
     // ラウンド/ターン数は議論ごとの指定を優先し、無ければ config 既定。暴走ガードでクランプ。
     const int rounds = static_cast<int>(clamp_count(options.rounds, cfg.flow.rounds, MAX_ROUNDS));

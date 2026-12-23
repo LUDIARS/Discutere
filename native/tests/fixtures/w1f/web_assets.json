@@ -1,8 +1,8 @@
 [
   {
     "name": "flow/page.html",
-    "bytes": 67997,
-    "sha256": "77758fa407877822b28db51a0fb1d16d56a15c3730fda2257c73765726a4681d"
+    "bytes": 72480,
+    "sha256": "5470b4c376992cad9368c823a39ffb3826430a382f78acb9d3464ceef4ffb88a"
   },
   {
     "name": "api/conclusion-publication-editor.html",
@@ -16,8 +16,8 @@
   },
   {
     "name": "api/top-page.html",
-    "bytes": 4857,
-    "sha256": "a9fdb5c5b1117eb371221395cf1d44a4f434de31056b21d8c7379b8aafb47253"
+    "bytes": 5036,
+    "sha256": "75710ee851955e853b119fa9f86ad23c7f4da945911fcdca989e4f3d34c89bc4"
   },
   {
     "name": "api/tuning.html",

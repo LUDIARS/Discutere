@@ -22,6 +22,13 @@
 - `discord-live.ts`: 声なし開始・受付待ち・受付確認・再議論の回答を処理する。
 - 既存の収集・埋め込み関数や過去データ内の `learning` という内部識別子は、利用者向けの状態として使用しない。
 
+## Web からのやり直しと再議論 (2026-12-24)
+
+- `POST /api/flow/:session/redo`: 開始済み・結論なし・進行中でない議論を、確定済みのペーパーで最初から回し直す。議論 ID は同じで、前の発言は残る。
+- `POST /api/flow/:session/rediscuss`: 前回の内容から修正用の下書きを作り、新しい議論 ID を返す。未開始の下書きがあれば同じものを返す。
+- 進行中かどうかは `flow/running_sessions.hpp` で判定する。Discord から始めた議論も対象に含む。
+- `GET /api/flow/:session/transcript?format=html|text`: 議論画面と同じ見た目の HTML、またはまとめの文章を保存する。
+
 ## 接続契約
 
 Voluptas の現行 `GET /api/personas/impressions` は既存感想の取得口であり、収集依頼の受付口ではない。

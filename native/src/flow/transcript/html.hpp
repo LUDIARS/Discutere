@@ -28,6 +28,9 @@ std::string utterance_stance_class(const std::string& stance, const std::string&
 /** 立場バッジの文字 (賛成派 / 反対派 / 中立 / 人間)。 */
 std::string utterance_stance_label(const std::string& stance, const std::string& role);
 
+/** 書き出すファイル名の拡張子より前 discussion-<id> (英数字・- _ 以外は _、長さは 64 まで)。 */
+std::string transcript_file_stem(const std::string& id);
+
 std::string render_transcript_html(const TranscriptHtmlInput& input, std::size_t cards_max_bytes = kTranscriptCardsMaxBytes);
 
 } // namespace di::flow::transcript

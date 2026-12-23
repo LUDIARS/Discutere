@@ -42,6 +42,7 @@
 #include "api/impression_bridge_routes.hpp"
 #include "api/kg_migration_routes.hpp"
 #include "api/learning_view_routes.hpp"
+#include "api/level_check_routes.hpp"
 #include "api/noise_routes.hpp"
 #include "api/persona_bridge_routes.hpp"
 #include "api/persona_routes.hpp"
@@ -805,6 +806,9 @@ int run_server() {
         app->mount("/", opinion_survey::survey_routes());
         log::info("  opinion-survey: /survey (loopback) — アンケート型の意見分析");
     }
+
+    // ─── 単発のレベル診断 (/level-check) ───
+    app->mount("/", api::level_check_routes({flow_engine_llm, std::nullopt}));
 
     const double port = config.server.port;
     // This endpoint returns proposals only; Actio owns transport and human task approval.

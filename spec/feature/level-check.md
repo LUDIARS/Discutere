@@ -14,7 +14,15 @@
 
 `src/level-check/` にPlay型、模型検証、play-envelope/play-findingsと専用prompt/toolを移す。共通の入力資料・所見・引用検証・単発LLM呼出に限り `src/design-diagnostic/` に抽出し、levelがmechanicsユースケースを呼ぶ依存は作らない。mechanics固有の型/入口はmechanicsに残す。
 
-専用Discord adapter、command-defs、gateway、index注入、generic router誤配送防止を追加する。失敗時は専用入口で終了し、通常議論へ落とさない。既存のephemeral回答・メンション抑止・サイズ制限を維持する。新HTTP境界や外部URL取得は追加しない。
+専用Discord adapter、command-defs、gateway、index注入、generic router誤配送防止を追加する。失敗時は専用入口で終了し、通常議論へ落とさない。既存のephemeral回答・メンション抑止・サイズ制限を維持する。外部URL取得は追加しない。
+
+### Web 入口 (2026-12-24)
+
+Discord を使わずに同じ診断を行うため、`GET /level-check` (画面) と `POST /api/level-check` を置く (`native/src/api/level_check_routes.cpp`、画面は `native/web/level_check/page.html`)。
+
+- 本文は `LevelCheckRequest` の JSON をそのまま受け、同じ検証を通す。上限 512KB。
+- 応答は `{ok:true, result:{logic_differences, design_gap}}`。失敗は `{ok:false, code, error}` で、入力の誤り 400 / LLM が使えない 503 / 時間切れ 504 / LLM の結果が不正 502。LLM のエラー内容は出さない。
+- LLM 呼出は 1 回だけ。議論・学習・KG書込は起動しない。認証はほかの画面と同じ loopback 信頼。
 
 `skills/level-check/SKILL.md` と架空模型のJSON例を用意し、mechanicsスキルから数値入力を移す。旧mechanics仕様は新境界へ更新し、過去実装を現状と混同させない。domain/test登録は変更対象のみ整備する。
 

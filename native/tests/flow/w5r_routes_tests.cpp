@@ -72,6 +72,7 @@ struct App {
         d.notionCrawler = [](const std::string&, int, int) -> NotionCrawlResult { throw std::runtime_error("no network"); };
         d.specFetch = [](const http::ClientRequest&) -> http::ClientResponse { throw std::runtime_error("no network"); };
         d.githubToken = [] { return std::optional<std::string>(); };
+        d.prepareUserVoices = [](const user_voices::PrepareUserVoicesArgs&) -> user_voices::PreparedUserVoices { throw std::runtime_error("no network"); };
         web::set_flow_web_deps(std::move(d));
     }
     ~App() {

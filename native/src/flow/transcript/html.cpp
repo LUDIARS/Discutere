@@ -127,4 +127,14 @@ std::string render_transcript_html(const TranscriptHtmlInput& input, std::size_t
     return api::fill_template(api::web_page("flow/transcript.html"), values);
 }
 
+std::string transcript_file_stem(const std::string& id) {
+    constexpr std::size_t kMaxIdInName = 64;
+    std::string safe;
+    for (const char c : id.substr(0, kMaxIdInName)) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_';
+        safe.push_back(ok ? c : '_');
+    }
+    return "discussion-" + (safe.empty() ? std::string("session") : safe);
+}
+
 } // namespace di::flow::transcript

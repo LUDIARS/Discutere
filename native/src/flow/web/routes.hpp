@@ -13,8 +13,12 @@
 //   POST   /api/flow/:session/paper/block/review   1 ブロックの LLM 改稿提案
 //   POST   /api/flow/:session/paper/block/apply    ブロックの改稿/手編集を適用
 //   POST   /api/flow/:session/paper/crawl          根拠 (外部の声) を集めて段落を提案 / 挿入
+//   POST   /api/flow/:session/paper/enrich         材料の追加 (外部の声 / 似ているゲーム)
 //   POST   /api/flow/:session/paper/revert         1 手前の本文に戻す
 //   POST   /api/flow/:session/paper/approve        承認して議論を開始
+//   POST   /api/flow/:session/redo                 止まった議論を最初からやり直す
+//   POST   /api/flow/:session/rediscuss            再議論の下書きを作る
+//   GET    /api/flow/:session/transcript           書き出し (?format=html|text)
 //   POST   /api/flow/:session/say                  壁打ちのユーザ発話投入
 //   DELETE /api/flow/:session                      議論の削除 (進行中なら止める)
 //   GET    /api/flow/:session/status               発話 + 結論をポーリング取得 (?since=<ms>)

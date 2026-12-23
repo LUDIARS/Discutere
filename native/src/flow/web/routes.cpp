@@ -189,12 +189,16 @@ http::Router flow_routes() {
     r.post("/api/flow/:session/paper/block/review", handle_block_review, {kFlowSmallMaxBody});
     r.post("/api/flow/:session/paper/block/apply", handle_block_apply, {kFlowEditMaxBody});
     r.post("/api/flow/:session/paper/crawl", handle_crawl, {kFlowSmallMaxBody});
+    r.post("/api/flow/:session/paper/enrich", handle_enrich, {kFlowSmallMaxBody});
     r.post("/api/flow/:session/paper/revert", handle_revert, {kFlowSmallMaxBody});
     r.post("/api/flow/:session/paper/approve", handle_approve, {kFlowApproveMaxBody});
     r.post("/api/flow/:session/say", handle_say, {kFlowSmallMaxBody});
+    r.post("/api/flow/:session/redo", handle_redo, {kFlowSmallMaxBody});
+    r.post("/api/flow/:session/rediscuss", handle_rediscuss, {kFlowSmallMaxBody});
     r.get("/api/flow/sessions", handle_sessions);
     r.del("/api/flow/:session", handle_delete, {kFlowSmallMaxBody});
     r.get("/api/flow/:session/status", handle_status);
+    r.get("/api/flow/:session/transcript", handle_transcript);
     return r;
 }
 

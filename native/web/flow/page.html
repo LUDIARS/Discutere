@@ -251,6 +251,11 @@
       <label title="議題に「代理: 論者#xxxxxx, 論者#yyyyyy」を書くと、公開レビューから作った AI の代理 2 人で議論します"><input type="checkbox" name="tag" value="代理" /> 代理議論</label>
     </fieldset>
     <fieldset class="tags">
+      <legend>似ているゲーム (任意)</legend>
+      <label>ゲーム名 (カンマ区切り・5 件まで) <input id="similarGames" type="text" placeholder="例: Hades, Balatro" style="width:60%" /></label>
+      <span class="field-note">遊んだ人の感想を集め、ゲームごとに同じ件数ずつ混ぜて議論に使います。機密・内部のタグを付けた議論では集めません。</span>
+    </fieldset>
+    <fieldset class="tags">
       <legend>ペーパーの使い回し (任意)</legend>
       <label>使い回すペーパー番号 <input id="reusePaperNo" type="number" min="1" placeholder="例: 12" style="width:6rem" /></label>
       <span class="muted">指定した議論のメカニクス・ゲーム内容・集めた声を引き継ぎ、声は集め直しません</span>
@@ -378,6 +383,11 @@
     </div>
     <div id="blocks" style="display:none"></div>
     <div class="rvbar">
+      <input id="rvEnrichTerms" type="text" aria-label="調べる言葉またはゲーム名" placeholder="調べる言葉、またはゲーム名 (カンマ区切り)" />
+      <button id="rvEnrichVoices" type="button">外部の声を取り込む</button>
+      <button id="rvEnrichGames" type="button">似ているゲームを足す</button>
+    </div>
+    <div class="rvbar">
       <button id="rvRefreshSuggestions" type="button">指摘内容の修正提案</button>
       <button id="rvMechanicsCheck" type="button">メカニクス知識を確認</button>
       <button id="rvRevert" type="button" disabled>↶ 戻す</button>
@@ -389,6 +399,13 @@
     </div>
   </div>
 
+  <div id="sessionActions" class="rvbar" style="display:none">
+    <a id="exportHtml" class="learn-link" download>HTML で保存</a>
+    <a id="exportText" class="learn-link" download>まとめを保存</a>
+    <button id="redoSession" type="button">止まった議論をやり直す</button>
+    <button id="rediscuss" type="button">再議論の下書きを作る</button>
+    <span id="sessionMsg" class="muted" role="status"></span>
+  </div>
   <div id="live" style="display:none">
     <div id="paperPanel">
       <div class="panel-head"><h2>ディスカッションペーパー <span id="paperLive" class="muted"></span></h2><button id="paperToggle" type="button">閉じる</button></div>
@@ -538,7 +555,7 @@ $("start").addEventListener("submit", async (e) => {
   $("go").disabled = true;
   const res = await fetch("/api/flow/start", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ theme, gameTitle, discussionTheme, discussionContent, mechanicsContext, themeSupplement, flow, tags, rounds, turnsPerRound, personaIds, opponent: personaIds, learningSource, learningQuery, learningAppId, learningSubreddit, learningUrls, learningBalanced, specText, specUrl, githubRepoUrl, githubPath, githubRef, anatomiaProject, anatomiaRepo, reusePaperNo }),
+    body: JSON.stringify({ theme, gameTitle, discussionTheme, discussionContent, mechanicsContext, themeSupplement, flow, tags, rounds, turnsPerRound, personaIds, opponent: personaIds, learningSource, learningQuery, learningAppId, learningSubreddit, learningUrls, learningBalanced, specText, specUrl, githubRepoUrl, githubPath, githubRef, anatomiaProject, anatomiaRepo, reusePaperNo, similarGames: $("similarGames").value.trim() || undefined }),
   }).then(r => r.json()).catch(() => ({ ok: false, error: "通信失敗" }));
   if (!res.ok) { alert(res.error || "開始に失敗"); $("go").disabled = false; return; }
   sessionId = res.sessionId; kind = res.kind;
@@ -873,6 +890,7 @@ async function pollPaper() {
     let infoText = "集めた情報: 外部の声 " + (res.info.voiceCount || 0) + (res.info.countCapped ? "+" : "") + " 件";
     const hypo = ((res.paper && res.paper.mechanics) || []).filter((m) => m.source === "llm").length;
     if (hypo > 0) infoText += " / 🧪 仮説メカニクス " + hypo + " 件 (LLM抽出・未検証)";
+    if ((res.info.userVoices || []).length) infoText += " / 🎮 " + res.info.userVoices.join("、");
     $("reviewInfo").textContent = infoText;
   }
   applyPayload(res);
@@ -995,6 +1013,27 @@ async function runMechanicsKnowledgeCheck() {
 $("rvCheckDebate").addEventListener("click", () => { void runDebatabilityCheck(); });
 $("rvRefreshSuggestions").addEventListener("click", () => { void runDebatabilityCheck(); });
 $("rvMechanicsCheck").addEventListener("click", () => { void runMechanicsKnowledgeCheck(); });
+// 材料の追加 (外部の声 / 似ているゲーム)。集める間に時間がかかるので、終わるまで両方のボタンを止める。
+async function runEnrich(kind) {
+  if (!sessionId) return;
+  const terms = $("rvEnrichTerms").value.trim();
+  if (kind === "similar_games" && !terms) { $("rvMsg").textContent = "似ているゲームの名前を入れてください"; $("rvEnrichTerms").focus(); return; }
+  const saved = await saveFixedForm("追加前に保存中…");
+  if (!saved) return;
+  const target = sessionId;
+  const buttons = [$("rvEnrichVoices"), $("rvEnrichGames")];
+  for (const b of buttons) b.disabled = true;
+  $("rvMsg").textContent = "材料を集めています… (数分かかることがあります)";
+  const res = await paperApi("/enrich", { kind, terms });
+  for (const b of buttons) b.disabled = false;
+  if (target !== sessionId) return;
+  if (!res || !res.ok) { $("rvMsg").textContent = res && res.error ? res.error : "材料の追加に失敗しました"; return; }
+  applyPayload(res);
+  $("rvEnrichTerms").value = "";
+  $("rvMsg").textContent = (res.notices || []).join(" / ") || (res.applied ? "ペーパーに反映しました" : "反映できる材料が見つかりませんでした");
+}
+$("rvEnrichVoices").addEventListener("click", () => { void runEnrich("voices"); });
+$("rvEnrichGames").addEventListener("click", () => { void runEnrich("similar_games"); });
 $("rvRevert").addEventListener("click", async () => {
   const res = await paperApi("/revert", {});
   if (!res || !res.ok) { $("rvMsg").textContent = res ? res.error : "戻せませんでした"; return; }
@@ -1029,9 +1068,37 @@ $("sayBtn").addEventListener("click", async () => {
 function startLive() {
   $("live").style.display = "grid";
   $("backBar").style.display = "block";
+  showSessionActions(false);
   poll();
   timer = setInterval(poll, 1500);
 }
+
+// 開いている議論の操作 (書き出し・やり直し・再議論)。結論が出たら、やり直しは出さない。
+function showSessionActions(done) {
+  const base = "/api/flow/" + encodeURIComponent(sessionId) + "/transcript?format=";
+  $("exportHtml").href = base + "html";
+  $("exportText").href = base + "text";
+  $("sessionActions").style.display = kind === "sparring" ? "none" : "flex";
+  $("redoSession").style.display = done ? "none" : "";
+  $("rediscuss").style.display = done ? "" : "none";
+}
+async function sessionAction(btn, path) {
+  if (!sessionId) return null;
+  btn.disabled = true; $("sessionMsg").textContent = "処理中…";
+  const res = await fetch("/api/flow/" + encodeURIComponent(sessionId) + path, { method: "POST" }).then(r => r.json()).catch(() => null);
+  btn.disabled = false;
+  $("sessionMsg").textContent = res && res.ok ? "" : (res && res.error) || "失敗しました";
+  return res && res.ok ? res : null;
+}
+$("redoSession").addEventListener("click", async () => {
+  if (!confirm("確定済みのペーパーで、議論を最初からやり直します。これまでの発言は残ります。")) return;
+  const res = await sessionAction($("redoSession"), "/redo");
+  if (res) openSession(res.sessionId);
+});
+$("rediscuss").addEventListener("click", async () => {
+  const res = await sessionAction($("rediscuss"), "/rediscuss");
+  if (res) openDraft(res.sessionId);
+});
 
 // ── 議論一覧 / ナビゲーション ──
 const PAGE = 50;               // 1 ページの取得件数
@@ -1106,7 +1173,7 @@ function resetView() {
   $("log").innerHTML = ""; $("paperBody").innerHTML = ""; $("paperLive").textContent = ""; $("conclusionBody").textContent = "";
   $("live").style.display = "none"; $("review").style.display = "none";
   $("conclusion").style.display = "none"; $("say").style.display = "none";
-  $("backBar").style.display = "none"; $("start").style.display = "none";
+  $("backBar").style.display = "none"; $("start").style.display = "none"; $("sessionActions").style.display = "none"; $("sessionMsg").textContent = ""; $("rvEnrichTerms").value = "";
   $("fixedPaper").style.display = "none"; $("understanding").style.display = "none";
   $("debatability").style.display = "none";
   $("voiceSimulation").style.display = "none"; $("fixSuggestions").style.display = "none"; $("mechanicsKnowledge").style.display = "none"; $("reviewLearning").style.display = "none";
@@ -1229,6 +1296,7 @@ async function poll() {
   if (res.done) {
     clearInterval(timer);
     $("go").disabled = false;
+    showSessionActions(res.conclusion != null);
     $("paperLive").textContent = "確定" + (fs ? " / 未来予測: " + foresightLabel(fs) : "");
   }
 }

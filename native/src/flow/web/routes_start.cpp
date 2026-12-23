@@ -1,4 +1,5 @@
 #include "flow/web/routes_internal.hpp"
+#include "flow/paper_review_enrich.hpp"
 
 namespace di::flow::web {
 
@@ -134,6 +135,14 @@ http::Response handle_start(http::Request& req) {
         reused = load_reusable_paper(*reuse_no);
         log::info("[flow-web " + session_id + "] " + describe_reuse(*reuse_no, reused));
     }
+    const auto similar_games = parse_name_list(field(body, "similarGames"), kMaxSimilarGames);
+    CollectVoicesInput collect_input;
+    collect_input.sessionId = session_id;
+    collect_input.theme = theme;
+    collect_input.gameTitle = seed ? seed->gameTitle : "";
+    collect_input.flow = kind;
+    collect_input.tags = tags;
+    collect_input.similarGames = similar_games;
     VoiceLookup voice_lookup = web_deps->listExternalVoices;
     if (reused && !reused->voices.empty()) {
         voice_lookup = stored_voice_lookup(reused->voices);
@@ -148,6 +157,7 @@ http::Response handle_start(http::Request& req) {
         entry->rounds = rounds;
         entry->turnsPerRound = turns_per_round;
         entry->personaIds = persona_ids;
+        entry->similarGames = similar_games;
         {
             std::lock_guard lock(state().m);
             state().reviews[session_id] = entry;
@@ -156,8 +166,18 @@ http::Response handle_start(http::Request& req) {
             const std::string prefix = "[flow-web/paper " + session_id + "] ";
             try {
                 // 声を使い回すときは集め直さない (情報ゲート・自動クロールを省く)。
-                if (!reused || reused->voices.empty())
-                    prepare_information_before_flow(kind, theme, tags, session_id, auto_crawl_spec, *web_deps);
+                CollectedVoices collected;
+                VoiceLookup draft_lookup = voice_lookup;
+                if (!reused || reused->voices.empty()) {
+                    // ユーザーの声は情報ゲートより先に集め、足りるかの判定にも使う。
+                    collected = collect_session_voices(collect_input, *web_deps);
+                    FlowWebDeps gate_deps = *web_deps;
+                    if (collected.lookup) {
+                        draft_lookup = collected.lookup;
+                        gate_deps.listExternalVoices = collected.lookup;
+                    }
+                    prepare_information_before_flow(kind, theme, tags, session_id, auto_crawl_spec, gate_deps);
+                }
                 const auto& richness = config::get_config().flow.paperRichness;
                 // Anatomia 事前情報: 対象が指定され config 有効なら、ソース解析由来のメカニクスを先頭に差す。
                 const auto extra = resolve_anatomia_extra_mechanics(theme, anatomia_project, anatomia_repo, *web_deps, [session_id](const std::string& m) {
@@ -168,7 +188,7 @@ http::Response handle_start(http::Request& req) {
                 BuildPaperDraftDeps bd;
                 bd.flow = kind;
                 bd.gamesDir = web_deps->gamesDir;
-                if (voice_lookup) bd.listExternalVoices = voice_lookup;
+                if (draft_lookup) bd.listExternalVoices = draft_lookup;
                 bd.llm = richness.enrichMechanics ? web_deps->llm.get() : nullptr;
                 bd.understandingLlm = web_deps->llm.get();
                 bd.mechanicsTarget = static_cast<int>(richness.mechanicsTarget);
@@ -194,9 +214,11 @@ http::Response handle_start(http::Request& req) {
                 info["voiceSimulation"] = assess_voice_simulation_readiness(built.draft, info, kind);
                 info["fixSuggestions"] =
                     suggest_fixes_for_paper(kind, built.draft, info, *web_deps->llm, [prefix](const std::string& m) { log::warn(prefix + m); });
+                if (!collected.reports.empty()) info["userVoices"] = collected.reports;
                 std::lock_guard lock(state().m);
                 const auto it = state().reviews.find(session_id);
                 if (it == state().reviews.end() || it->second != entry) return;
+                if (collected.lookup) state().voiceLookups[session_id] = collected.lookup;
                 entry->ready = true;
                 entry->draft = built.draft;
                 entry->info = info;
@@ -205,7 +227,7 @@ http::Response handle_start(http::Request& req) {
                 // ドラフトを discussion_paper(status='draft') に永続 → 議論一覧に「下書き」として出す/再開できる。
                 persist_draft_paper(new_paper_of(session_id, built.draft), kind);
                 save_paper_review_info(session_id, info);
-                save_session_voices(session_id, theme, voice_lookup ? std::optional<VoiceLookup>(voice_lookup) : std::nullopt);
+                save_session_voices(session_id, theme, draft_lookup ? std::optional<VoiceLookup>(draft_lookup) : std::nullopt);
                 schedule_web_auto_approve_locked(session_id);  // 無操作タイムアウト (timeoutMs>0 時のみ)
             } catch (const std::exception& e) {
                 {
@@ -240,7 +262,14 @@ http::Response handle_start(http::Request& req) {
     const bool ok = run_flow_in_background(
         session_id,
         [=](const std::shared_ptr<FlowRunState>& run_state) mutable {
-            prepare_information_before_flow(kind, theme, tags, session_id, auto_crawl_spec, *web_deps);
+            FlowWebDeps gate_deps = *web_deps;
+            if (!reused || reused->voices.empty()) {
+                if (const auto collected = collect_session_voices(collect_input, *web_deps); collected.lookup) {
+                    gate_deps.listExternalVoices = collected.lookup;
+                    deps.listExternalVoices = collected.lookup;
+                }
+            }
+            prepare_information_before_flow(kind, theme, tags, session_id, auto_crawl_spec, gate_deps);
             deps.state = run_state;
             dispatch_flow(in, deps);
         },
