@@ -1,6 +1,6 @@
 // 起動の結合テスト (w6-main): discutere-server を子プロセスで起動し、組み立て (mount 順・CORS・認可・終了) を外から確かめる。
 //
-// - 一時ディレクトリを cwd にし、合成の env だけを渡す (親の env は PATH 以外渡さない)。Discord token 無し・
+// - 一時ディレクトリを cwd にし、合成の env だけを渡す (親の env は PATH 以外渡さない)。
 //   LLM は claude-cli (起動時には呼ばない。PATH に claude が無くてもよい)。外部サービスには繋がない。
 // - port は空きを探して渡す。終了は SIGTERM (Vestigium の JSONL に出る pid を使う)。テストの終わりに必ず子を止める。
 #include <atomic>
@@ -158,6 +158,24 @@ std::map<std::string, std::string> synthetic_env(const std::string& dir, std::ui
     return e;
 }
 
+/** /health が返るまで待つ。起動に失敗したら子の出力を出して false。 */
+bool wait_until_up(ServerProcess& server, std::uint16_t port) {
+    for (int i = 0; i < 300 && !server.done(); ++i) {
+        auto r = request(port, "GET", "/health");
+        if (r.transport_ok && r.status == 200) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    server.wait(std::chrono::milliseconds(1));
+    std::cout << server.result().out << "\n" << server.result().err << "\n";
+    return false;
+}
+
+/** SIGTERM を送り、30 秒以内に終わるのを待つ。 */
+bool stop_with_sigterm(ServerProcess& server, const std::string& logs_dir) {
+    const auto pid = pid_from_logs(logs_dir);
+    return pid && ::kill(static_cast<pid_t>(*pid), SIGTERM) == 0 && server.wait(std::chrono::milliseconds(30'000));
+}
+
 #endif
 
 }  // namespace
@@ -172,21 +190,7 @@ TEST_CASE("server_boots_serves_routes_and_stops_on_sigterm") {
     const auto logs = fs::join(tmp.path, "logs");
     ServerProcess server(tmp.path, synthetic_env(tmp.path, port));
 
-    // /health が返るまで待つ (起動の失敗は子の出力を出して落とす)。
-    bool up = false;
-    for (int i = 0; i < 300 && !server.done(); ++i) {
-        auto r = request(port, "GET", "/health");
-        if (r.transport_ok && r.status == 200) {
-            up = true;
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    }
-    if (!up) {
-        server.wait(std::chrono::milliseconds(1));
-        std::cout << server.result().out << "\n" << server.result().err << "\n";
-    }
-    CHECK(up);
+    CHECK(wait_until_up(server, port));
 
     auto health = request(port, "GET", "/health");
     CHECK_EQ(health.body, std::string(R"({"status":"ok","service":"discutere"})"));
@@ -233,16 +237,13 @@ TEST_CASE("server_boots_serves_routes_and_stops_on_sigterm") {
     CHECK_EQ(ext.status, 503);
 
     // SIGTERM で graceful shutdown (終了コード 0・終了ログ)。
-    auto pid = pid_from_logs(logs);
-    CHECK(pid.has_value());
-    CHECK_EQ(::kill(static_cast<pid_t>(*pid), SIGTERM), 0);
-    CHECK(server.wait(std::chrono::milliseconds(30'000)));
+    CHECK(stop_with_sigterm(server, logs));
     const auto& res = server.result();
     CHECK_EQ(res.exit_code, 0);
     CHECK(str::contains(res.out, "SIGTERM received"));
     CHECK(str::contains(res.out, "[discutere] HTTP listening on 127.0.0.1:" + std::to_string(port)));
-    // 起動ログ: Discord token 無しは skip、persona engine は既定で無効。
-    CHECK(str::contains(res.out, "discord-gateway: skipped"));
+    // 起動ログ: persona engine は既定で無効。Discord には繋がない (spec/feature/discord-removal.md)。
+    CHECK(!str::contains(res.out + res.err, "discord-gateway"));
     CHECK(str::contains(res.out, "persona-engine: disabled"));
     CHECK(str::contains(res.out, "flow-ui: /flow (loopback)"));
     // 終わった後は繋がらない。
@@ -250,16 +251,16 @@ TEST_CASE("server_boots_serves_routes_and_stops_on_sigterm") {
     CHECK(!after.transport_ok);
 }
 
-TEST_CASE("startup_guard_fails_fast_in_production_without_bot_token") {
-    const std::string bin = server_binary();
-    CHECK(!bin.empty());
+TEST_CASE("production_boots_without_discord_settings") {
+    // 以前は Bot token が無いと本番起動を止めていた。今は Discord の設定が無くても起動の検査を通る。
     TempDir tmp;
-    auto env = synthetic_env(tmp.path, free_port());
+    const auto port = free_port();
+    auto env = synthetic_env(tmp.path, port);
     env["NODE_ENV"] = "production";
     ServerProcess server(tmp.path, env);
-    CHECK(server.wait(std::chrono::milliseconds(30'000)));
-    CHECK(server.result().exit_code != 0);
-    CHECK(str::contains(server.result().out + server.result().err, "startup guard"));
+    CHECK(wait_until_up(server, port));
+    CHECK(stop_with_sigterm(server, fs::join(tmp.path, "logs")));
+    CHECK_EQ(server.result().exit_code, 0);
 }
 
 TEST_CASE("external_discussion_secret_without_model_fails_fast") {
