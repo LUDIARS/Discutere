@@ -100,6 +100,27 @@ public:
         }
         composite_personas_ = !script_personas_.empty() && !exp_personas_.empty();
 
+        // 読む深さの切れ目。層の割合と軸の平均から作った仮の人たちの点を並べ、割合がほぼ狙いどおりになる位置で切る
+        // (本番の乱数は使わない。人格と市場によるずれは入れていないので、実際の割合は少し動く)。
+        if (model_.view.enabled) {
+            SurveyRng cut_rng(0x76696577ull);
+            std::vector<double> scores;
+            for (int i = 0; i < 4000; ++i) {
+                const auto& profile = plan_.segments[cut_rng.weighted(shares_)].profile;
+                std::vector<double> traits;
+                for (const double mean : profile) traits.push_back(std::clamp(mean + cut_rng.normal(0, model_.traitNoise), -1.0, 1.0));
+                scores.push_back(view_score(traits) + cut_rng.normal(0, VIEW_NOISE));
+            }
+            std::ranges::sort(scores);
+            const auto at = [&](double q) {
+                return scores[std::min(scores.size() - 1, static_cast<std::size_t>(std::clamp(q, 0.0, 1.0) * static_cast<double>(scores.size())))];
+            };
+            const double none = std::clamp(model_.view.noneShare, 0.0, 1.0);
+            const double full = std::clamp(model_.view.fullShare, 0.0, 1.0 - none);
+            view_cut_none_ = none <= 0 ? -1e9 : at(none);
+            view_cut_full_ = full <= 0 ? 1e9 : at(1.0 - full);
+        }
+
         // Fehr-Schmidt 不公平回避のため、各施策 × セグメントの平均合理的効用を事前計算しておく。
         policy_rat_max_.assign(plan_.policies.size(), 0.0);
         policy_rat_min_.assign(plan_.policies.size(), 0.0);
@@ -137,8 +158,11 @@ public:
         }
     }
 
-    /** voice_rng を分けるのは、感想を抜いた計算でもほかの引きを同じにするため (何が答えを変えたかを人ごとに比べる)。 */
-    Respondent draw(int id, int random_profiles, SurveyRng& rng, SurveyRng& voice_rng,
+    /**
+     * voice_rng を分けるのは、感想を抜いた計算でもほかの引きを同じにするため (何が答えを変えたかを人ごとに比べる)。
+     * view_rng も同じ理由で分ける。読む深さによらず 1 人あたり同じ数だけ引くので、読む人の割合を変えても同じ人は同じ点を見る。
+     */
+    Respondent draw(int id, int random_profiles, SurveyRng& rng, SurveyRng& voice_rng, SurveyRng& view_rng,
                     const Market* market = nullptr, double sample_weight = 1.0) const {
         Respondent r;
         r.id = id;
@@ -207,9 +231,15 @@ public:
             r.preference.push_back(own * intensity);
         }
 
+        if (model_.view.enabled) {
+            const double score = view_score(r.traits) + view_rng.normal(0, VIEW_NOISE);
+            r.view = score < view_cut_none_ ? ViewLevel::none : score >= view_cut_full_ ? ViewLevel::full : ViewLevel::glance;
+        }
+
         const double satisfaction = model_.baseSatisfaction + model_.moodWeight * r.traits[EXPERIENCE_AXIS];
         r.statusQuoLikert = to_likert(satisfaction + rng.normal(0, model_.responseNoise));
-        for (std::size_t p = 0; p < plan_.policies.size(); ++p) r.answers.push_back(answer(r, plan_.policies[p].levels, p, rng));
+        for (std::size_t p = 0; p < plan_.policies.size(); ++p)
+            r.answers.push_back(model_.view.enabled ? limited_answer(r, p, rng, view_rng) : answer(r, plan_.policies[p].levels, p, rng));
         constexpr double kSteps[] = {-1.0, -0.5, 0.0, 0.5, 1.0};
         for (int k = 0; k < random_profiles; ++k) {
             std::vector<double> levels;
@@ -234,7 +264,77 @@ private:
 
     static double cpt_power(double x, double alpha) { return x > 0.0 ? std::pow(x, alpha) : 0.0; }
 
-    Answer answer(const Respondent& r, std::vector<double> levels, std::optional<std::size_t> policy, SurveyRng& rng) const {
+    /** 読む深さを決める点。熱量の高い人・今のままに愛着のある人ほど、告知を読む。 */
+    static double view_score(const std::vector<double>& traits) { return traits[INVOLVEMENT_AXIS] + 0.5 * traits[ATTACHMENT_AXIS]; }
+
+    /** その人に見えた分。axis も effect も無ければ何も読んでいない。 */
+    struct Seen {
+        std::optional<std::size_t> axis;
+        std::optional<std::size_t> effect;
+        /** 見えた点の数 ÷ 見えうる点の数。 */
+        double coverage = 0;
+    };
+
+    /**
+     * 限られた見え方での答え。式は answer() のまま、見えた分だけを渡す。
+     * 読んでいない人: 何も渡さない。1 点だけの人: 自分に効く大きさに比例して選んだ 1 点 (動く軸か副作用) だけを渡す。
+     */
+    Answer limited_answer(const Respondent& r, std::size_t p, SurveyRng& rng, SurveyRng& view_rng) const {
+        const auto& policy = plan_.policies[p];
+        const double pick = view_rng.unit(), slip = view_rng.unit();
+        if (r.view == ViewLevel::full) return answer(r, policy.levels, p, rng);
+
+        // 見えうる点と、その人にとっての大きさ (全部読んだときの効用への寄与)。
+        double change = 0;
+        for (std::size_t a = 0; a < plan_.axes.size(); ++a) change += std::abs(policy.levels[a] - plan_.axes[a].statusQuo);
+        const double blend = 1.0 / (model_.neutralWeight + change);
+        const double se_blend = model_.symmetricSideEffects ? std::max(blend, 0.30) : 1.0;
+        std::vector<Reason> items;
+        for (std::size_t a = 0; a < plan_.axes.size(); ++a) {
+            const double moved = policy.levels[a] - plan_.axes[a].statusQuo;
+            if (std::abs(moved) >= 0.05) items.push_back({ReasonKind::axis, a, std::abs(blend * r.preference[a] * moved)});
+        }
+        for (std::size_t e = 0; e < policy.sideEffects.size(); ++e) {
+            const auto& effect = policy.sideEffects[e];
+            if (!effect.segmentId.empty() && effect.segmentId != plan_.segments[r.segment].id) continue;
+            items.push_back({ReasonKind::side_effect, e, se_blend * model_.sideEffectScale * effect.strength});
+        }
+
+        Seen seen;
+        std::vector<double> levels;
+        for (const auto& axis : plan_.axes) levels.push_back(axis.statusQuo);
+        std::optional<Reason> focus;
+        if (r.view == ViewLevel::glance && !items.empty()) {
+            // 自分に関係の薄い点も、少しは目に入る。
+            constexpr double kFloor = 0.05;
+            double total = 0;
+            for (const auto& item : items) total += item.amount + kFloor;
+            double left = pick * total;
+            std::size_t at = 0;
+            for (; at + 1 < items.size(); ++at) {
+                left -= items[at].amount + kFloor;
+                if (left < 0) break;
+            }
+            focus = items[at];
+            seen.coverage = 1.0 / static_cast<double>(items.size());
+            if (focus->kind == ReasonKind::axis) {
+                const std::size_t a = focus->index;
+                const double moved = policy.levels[a] - plan_.axes[a].statusQuo;
+                // 読み違い: 向きを逆に受け取る。
+                levels[a] = std::clamp(plan_.axes[a].statusQuo + (slip < model_.view.misread ? -moved : moved), -1.0, 1.0);
+                seen.axis = a;
+            } else {
+                seen.effect = focus->index;
+            }
+        }
+        auto out = answer(r, std::move(levels), p, rng, &seen);
+        out.levels = policy.levels;
+        out.focus = focus;
+        return out;
+    }
+
+    Answer answer(const Respondent& r, std::vector<double> levels, std::optional<std::size_t> policy, SurveyRng& rng,
+                  const Seen* seen = nullptr) const {
         Answer out;
         out.policy = policy;
         double change = 0;
@@ -275,6 +375,7 @@ private:
             const auto& effects = plan_.policies[*policy].sideEffects;
             for (std::size_t e = 0; e < effects.size(); ++e) {
                 if (!effects[e].segmentId.empty() && effects[e].segmentId != plan_.segments[r.segment].id) continue;
+                if (seen && seen->effect != e) continue;
                 const double scope_scale = effects[e].scope == "personal" ? rat_spared : 1.0;
                 const double se_amt = -se_blend * model_.sideEffectScale * effects[e].strength * scope_scale;
                 side_effect_rat_sum += -se_amt;
@@ -392,7 +493,18 @@ private:
             used_utility = rat_own - side_effect_rat_sum;
         }
 
-        const double noise = rng.normal(0, model_.responseNoise);
+        // 見えていない部分は、そのときの気分で埋める。全部読んだ人には効かず、読んでいない人は気分だけで答える。
+        if (seen) {
+            const double fill = model_.view.stateFill * r.traits[EXPERIENCE_AXIS] * (1.0 - seen->coverage);
+            rat_util += fill;
+            utility += fill;
+            used_utility += fill;
+            if (std::abs(fill) > 1e-9) parts.push_back({ReasonKind::mood, 0, fill});
+        }
+
+        // 乱数は読む深さによらず 1 回引く (同じ人の、ほかの答えを変えないため)。読んでいない人の答えは揺らさない。
+        const double drawn = rng.normal(0, model_.responseNoise);
+        const double noise = seen && !seen->axis && !seen->effect ? 0.0 : drawn;
         out.rationalUtility = rat_util + noise;
         out.rationalLikert = to_likert(out.rationalUtility);
         out.utility = utility + noise;
@@ -433,6 +545,10 @@ private:
     bool composite_personas_ = false;
     std::vector<double> policy_rat_max_;
     std::vector<double> policy_rat_min_;
+    /** 読む深さの偶然のぶれ。熱量だけでは決まらない。 */
+    static constexpr double VIEW_NOISE = 0.5;
+    double view_cut_none_ = -1e9;
+    double view_cut_full_ = 1e9;
 };
 
 } // namespace
@@ -527,11 +643,12 @@ std::vector<Respondent> run_survey(const Plan& plan, const Population& populatio
         if (tag.axis && *tag.axis >= plan.axes.size()) throw std::invalid_argument("感想の軸が範囲外です");
     SurveyRng rng(seed);
     SurveyRng voice_rng(seed ^ 0x5DEECE66D1234567ull);
+    SurveyRng view_rng(seed ^ 0x2545F4914F6CDD1Dull);
     const Panel panel(plan, population, model);
     std::vector<Respondent> out;
     out.reserve(static_cast<std::size_t>(std::max(0, n)));
     if (plan.markets.empty()) {
-        for (int i = 0; i < n; ++i) out.push_back(panel.draw(i, random_profiles, rng, voice_rng));
+        for (int i = 0; i < n; ++i) out.push_back(panel.draw(i, random_profiles, rng, voice_rng, view_rng));
         return out;
     }
     // 国・地域別モード: 均等配分で各市場の精度を揃えた上で、marketShare による事後重み付け (Post-stratification) を行う。
@@ -546,7 +663,7 @@ std::vector<Respondent> run_survey(const Plan& plan, const Population& populatio
         if (count <= 0) continue;
         const double weight = (plan.markets[m].marketShare / total_share) * (static_cast<double>(n) / static_cast<double>(count));
         for (int k = 0; k < count; ++k) {
-            out.push_back(panel.draw(id++, random_profiles, rng, voice_rng, &plan.markets[m], weight));
+            out.push_back(panel.draw(id++, random_profiles, rng, voice_rng, view_rng, &plan.markets[m], weight));
         }
     }
     return out;

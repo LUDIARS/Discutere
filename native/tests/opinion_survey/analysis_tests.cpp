@@ -548,6 +548,96 @@ TEST_CASE("v2.2 behavioral economics: sunk cost, inequity, present bias, and opt
     CHECK(opt_out_r.policies[0].against.mid > opt_in_r.policies[0].against.mid + 0.05);
 }
 
+TEST_CASE("a limited view gives each person only what they saw, with the same formula") {
+    // 軸 0 は全員が望み、軸 1 は全員が嫌う。両方を動かす案は、全部読んだ人には差し引きゼロに近い。
+    auto plan = known_plan({{1.4, -1.4}, {1.4, -1.4}});
+    plan.policies[0].levels = {1.0, 1.0};
+    ModelParams model;
+    const auto everyone_reads = run_survey(plan, {}, model, 2000, 2, 11);
+    model.view.enabled = true;
+    model.view.stateFill = 0;
+    const auto limited = run_survey(plan, {}, model, 2000, 2, 11);
+
+    std::array<double, 3> count{}, neutral{};
+    for (std::size_t i = 0; i < limited.size(); ++i) {
+        const auto& r = limited[i];
+        // 読む深さのほかは同じ人。仮の案への答え (方向の強さの材料) は変えない。
+        CHECK(r.traits == everyone_reads[i].traits);
+        CHECK(r.preference == everyone_reads[i].preference);
+        CHECK_EQ(r.answers[2].likert, everyone_reads[i].answers[2].likert);
+        CHECK(!r.answers[2].focus);
+        const auto level = static_cast<std::size_t>(r.view);
+        count[level] += 1;
+        neutral[level] += r.answers[0].likert == 3 ? 1 : 0;
+        if (r.view == ViewLevel::none) {
+            CHECK_EQ(r.answers[0].likert, 3);  // 気分で埋めなければ、読んでいない人は「どちらでもない」
+            CHECK(!r.answers[0].focus);
+        } else if (r.view == ViewLevel::full) {
+            CHECK_EQ(r.answers[0].likert, everyone_reads[i].answers[0].likert);
+        } else {
+            CHECK(r.answers[0].focus && r.answers[0].focus->kind == ReasonKind::axis);
+            CHECK(r.answers[0].levels == plan.policies[0].levels);  // 行列には施策そのものを残す
+        }
+    }
+    const double n = static_cast<double>(limited.size());
+    CHECK(std::abs(count[0] / n - 0.30) < 0.05);
+    CHECK(std::abs(count[2] / n - 0.25) < 0.05);
+    // 1 点だけ読んだ人は、見た点によって賛成と反対に割れる。全部読んだ人より「どちらでもない」が少ない。
+    CHECK(neutral[1] / count[1] < neutral[2] / count[2] - 0.15);
+
+    // 読む人を多く置くと、少ない場合に読んでいた人は読んだまま (同じ人が同じ点を見る)。
+    model.view.fullShare = 0.40;
+    model.view.noneShare = 0.15;
+    const auto more = run_survey(plan, {}, model, 2000, 2, 11);
+    for (std::size_t i = 0; i < limited.size(); ++i) {
+        CHECK(static_cast<int>(more[i].view) >= static_cast<int>(limited[i].view));
+        if (more[i].view == ViewLevel::glance && limited[i].view == ViewLevel::glance)
+            CHECK_EQ(more[i].answers[0].focus->index, limited[i].answers[0].focus->index);
+    }
+}
+
+TEST_CASE("what is not seen is filled in by the mood of the moment, and only for those who did not read it all") {
+    const auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+    ModelParams model;
+    model.view.enabled = true;
+    model.view.stateFill = 1.0;
+    const auto panel = run_survey(plan, {}, model, 2000, 0, 12);
+    int leaning = 0;
+    for (const auto& r : panel) {
+        if (r.view != ViewLevel::none) continue;
+        const int side = r.answers[0].likert >= 4 ? 1 : r.answers[0].likert <= 2 ? -1 : 0;
+        if (side == 0) continue;
+        ++leaning;
+        // 中身を読んでいない人の賛否は、直近の体験の向きと同じ。理由も気分になる。
+        CHECK(side * r.traits[EXPERIENCE_AXIS] > 0);
+        CHECK(r.answers[0].top.kind == ReasonKind::mood);
+    }
+    CHECK(leaning > 20);
+}
+
+TEST_CASE("the what-if on reading depth leaves the main result alone and reports the difference") {
+    // 全員が望む変更。読んでいない人が「どちらでもない」に回るので、賛成 - 反対 は下がる。
+    const auto plan = known_plan({{1.4, 0.0}, {1.4, 0.0}});
+    const auto r = analyze(plan, 110);
+    CHECK(r.limitedView.has_value());
+    const auto& view = *r.limitedView;
+    CHECK(std::abs(view.noneShare + view.glanceShare + view.fullShare - 1.0) < 1e-9);
+    CHECK(view.answersChanged > 0.1);
+    CHECK(view.policies[0].netChange.mid < -0.10);
+    CHECK(view.policies[0].neutralChange > 0.10);
+    CHECK(view.policies[0].netChange.lo <= view.policies[0].netChange.mid && view.policies[0].netChange.mid <= view.policies[0].netChange.hi);
+    CHECK(view.policies[0].netChange.hi < 0);  // 読む人を多く置いても、向きは同じ
+    CHECK(view.policies[0].focus && view.policies[0].focus->kind == ReasonKind::axis && view.policies[0].focus->index == 0);
+    CHECK_EQ(view.policies[0].rank, 1);
+    CHECK(std::ranges::none_of(r.ablations, [](const Ablation& a) { return a.id == "limited_view"; }));
+
+    // 本番を限られた見え方で計算したときは、試算の節を出さず、全員が読んだ場合との差を「決めているもの」に出す。
+    const auto limited = analyze(plan, 110, [](SurveyInput& in) { in.options.model.view.enabled = true; });
+    CHECK(!limited.limitedView);
+    CHECK(std::ranges::any_of(limited.ablations, [](const Ablation& a) { return a.id == "limited_view"; }));
+    CHECK(limited.policies[0].support.mid < r.policies[0].support.mid - 0.10);
+}
+
 // 作った案の中での性質。実際の投票・調査で反対寄りが消えたことは、ここでは確かめていない。
 TEST_CASE("symmetric side effects no longer sink a widely wanted change under one mild concern") {
     auto plan = known_plan({{1.1, 0.9}, {0.9, 0.8}});

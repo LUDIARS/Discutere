@@ -11,7 +11,7 @@
 namespace di::opinion_survey {
 
 /** 結果に残す計算の版。式・既定値を変えたら上げる。 */
-inline constexpr const char* ENGINE_VERSION = "di2-2026-12-24.2";
+inline constexpr const char* ENGINE_VERSION = "di2-2026-12-24.3";
 
 /** モンテカルロ標本誤差が飽和する固定母集団サイズ (確かさの区間は人数ではなく前提を揺らしたやり直しから出す)。 */
 inline constexpr int SINGLE_MARKET_RESPONDENTS = 600;       // 単一試行の標本誤差上限 ±4.0%、最小層 5% で 30 人確保
@@ -164,6 +164,25 @@ struct ImpressionTag {
     double mood = 0;
 };
 
+/** 施策の中身をどこまで読んだか。 */
+enum class ViewLevel { none, glance, full };
+
+/**
+ * 限られた見え方 (DESIGN.md §4.1)。偏りの項を足すのではなく、同じ回答の式に「その人に見えた分」だけを渡す。
+ * enabled が false なら全員が全部読む。割合と強さは作業値で、実際の数字と照合していない。
+ */
+struct LimitedView {
+    bool enabled = false;
+    /** 読んでいない人の割合。賛否は気分だけで決まる。 */
+    double noneShare = 0.30;
+    /** 全部読んだ人の割合。残りは、目についた 1 点だけで答える。 */
+    double fullShare = 0.25;
+    /** 1 点だけ読んだ人が、その軸の向きを逆に読む率。 */
+    double misread = 0.05;
+    /** 見えていない部分を、そのときの気分 (直近の体験) で埋める強さ。全部読んだ人には効かない。 */
+    double stateFill = 0.4;
+};
+
 /** 回答モデルの係数。既定値の理由は DESIGN.md §4。 */
 struct ModelParams {
     /** 今の状態への基本の満足。 */
@@ -216,6 +235,9 @@ struct ModelParams {
     double defaultFriction = 0.35;
     /** 確率加重・確実性効果の重み。 */
     double probabilitySalienceWeight = 0.25;
+
+    /** 限られた見え方。既定では全員が全部読む。 */
+    LimitedView view;
 };
 
 struct Population {
@@ -279,6 +301,8 @@ struct Answer {
     /** 周りの何割が使っていれば使うか。nullopt = 使わない。 */
     std::optional<double> threshold;
     Reason top;
+    /** 1 点だけ読んだ人が見た点 (軸か副作用)。全部読んだ人・読んでいない人は nullopt。 */
+    std::optional<Reason> focus;
 };
 
 struct Respondent {
@@ -291,6 +315,8 @@ struct Respondent {
     std::string marketId;
     /** 事後重み付け (Post-stratification)。単一市場では 1.0。 */
     double sampleWeight = 1.0;
+    /** 施策をどこまで読んだか (限られた見え方を入れないときは全員 full)。 */
+    ViewLevel view = ViewLevel::full;
     /** 答える人の軸の値。 */
     std::vector<double> traits;
     /** 施策の軸ごとの好み。 */

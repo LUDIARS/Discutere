@@ -315,6 +315,101 @@ std::vector<Ablation> ablate(const Plan& plan, const Population& population, con
         rational_only.behavioralModel = false;
         measure("behavioral_bias", "行動経済学バイアス (非合理なズレ)", plan, population, rational_only);
     }
+    if (options.model.view.enabled) {
+        ModelParams all_read = options.model;
+        all_read.view.enabled = false;
+        measure("limited_view", "読む深さの限り (全員が全部読んだ場合との差)", plan, population, all_read);
+    }
+    return out;
+}
+
+/** 1 ポイントに丸めた 賛成 - 反対 の高い順の順位 (1 から、同じ値は同順位)。 */
+std::vector<int> ranks_of(const std::vector<double>& nets) {
+    std::vector<int> out;
+    for (const double net : nets)
+        out.push_back(1 + static_cast<int>(std::ranges::count_if(nets, [&](double other) {
+            return std::round(other * 100) > std::round(net * 100);
+        })));
+    return out;
+}
+
+LimitedViewResult what_if_limited(const Plan& plan, const Population& population, const SurveyOptions& options, int respondents,
+                                  const std::vector<Respondent>& base) {
+    LimitedViewResult out;
+    out.assumed = options.model.view;
+    out.assumed.enabled = true;
+    const std::size_t count = plan.policies.size();
+    std::vector<double> base_net, base_neutral;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto t = tally(base, i);
+        base_net.push_back(t.net());
+        base_neutral.push_back(t.neutral);
+    }
+    const auto base_rank = ranks_of(base_net);
+    out.policies.resize(count);
+
+    // 既定の割合、読む人が少ない場合、多い場合。乱数の系列は同じなので、多い場合に読む人は少ない場合に読む人を含む。
+    const double none = std::clamp(out.assumed.noneShare, 0.0, 1.0), full = std::clamp(out.assumed.fullShare, 0.0, 1.0 - none);
+    const std::array<std::pair<double, double>, 3> settings{{{none, full},
+                                                              {std::min(0.9, none + 0.15), std::max(0.05, full - 0.10)},
+                                                              {std::max(0.05, none - 0.15), std::min(0.9, full + 0.15)}}};
+    for (std::size_t k = 0; k < settings.size(); ++k) {
+        ModelParams model = options.model;
+        model.view = out.assumed;
+        model.view.noneShare = settings[k].first;
+        model.view.fullShare = settings[k].second;
+        const auto panel = run_survey(plan, population, model, respondents, options.randomProfiles, options.seed);
+        std::vector<double> nets;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto t = tally(panel, i);
+            nets.push_back(t.net());
+            const double change = t.net() - base_net[i];
+            auto& policy = out.policies[i];
+            if (k == 0) {
+                policy.netChange = {change, change, change};
+                policy.neutralChange = t.neutral - base_neutral[i];
+            } else {
+                policy.netChange.lo = std::min(policy.netChange.lo, change);
+                policy.netChange.hi = std::max(policy.netChange.hi, change);
+            }
+        }
+        const auto rank = ranks_of(nets);
+        out.rankChanged = out.rankChanged || rank != base_rank;
+        if (k != 0) continue;
+
+        double total_w = 0, changed_w = 0;
+        std::array<double, 3> level_w{};
+        for (std::size_t r = 0; r < panel.size(); ++r) {
+            const double w = std::max(0.0, panel[r].sampleWeight);
+            total_w += w;
+            level_w[static_cast<std::size_t>(panel[r].view)] += w;
+            for (std::size_t i = 0; i < count; ++i) changed_w += side_of(panel[r].answers[i]) != side_of(base[r].answers[i]) ? w : 0;
+        }
+        if (total_w > 0) {
+            out.noneShare = level_w[0] / total_w;
+            out.glanceShare = level_w[1] / total_w;
+            out.fullShare = level_w[2] / total_w;
+            out.answersChanged = changed_w / (total_w * static_cast<double>(std::max<std::size_t>(1, count)));
+        }
+        for (std::size_t i = 0; i < count; ++i) {
+            out.policies[i].rank = base_rank[i];
+            out.policies[i].rankLimited = rank[i];
+            // いちばん多く見られた点。軸と副作用を 1 本の表に並べて数える。
+            std::vector<double> seen(plan.axes.size() + plan.policies[i].sideEffects.size(), 0.0);
+            double glance_w = 0;
+            for (const auto& r : panel) {
+                const auto& focus = r.answers[i].focus;
+                if (!focus) continue;
+                const double w = std::max(0.0, r.sampleWeight);
+                seen[focus->kind == ReasonKind::axis ? focus->index : plan.axes.size() + focus->index] += w;
+                glance_w += w;
+            }
+            if (glance_w <= 0) continue;
+            const auto top = static_cast<std::size_t>(std::ranges::max_element(seen) - seen.begin());
+            out.policies[i].focus = top < plan.axes.size() ? Reason{ReasonKind::axis, top, 0} : Reason{ReasonKind::side_effect, top - plan.axes.size(), 0};
+            out.policies[i].focusShare = seen[top] / glance_w;
+        }
+    }
     return out;
 }
 
@@ -540,6 +635,7 @@ SurveyResult analyze_survey(const SurveyInput& input) {
     }
 
     result.ablations = ablate(plan, population, o, effective_respondents, panel);
+    if (!o.model.view.enabled) result.limitedView = what_if_limited(plan, population, o, effective_respondents, panel);
     return result;
 }
 

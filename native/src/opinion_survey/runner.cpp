@@ -101,7 +101,8 @@ Json reactions_json(const Plan& plan, const std::vector<PolicyReactions>& reacti
             items.push_back({{"text", r.text}, {"who", r.who}, {"about", r.about}, {"stance", r.stance},
                              {"stanceLabel", stance_label(r.stance)}, {"share", r.share}, {"shareLabel", share_word(r.share)},
                              {"loud", loudness_id(r.loud)}, {"loudLabel", loudness_label(r.loud)},
-                             {"act", act_id(r.act)}, {"actLabel", act_label(r.act)}});
+                             {"act", act_id(r.act)}, {"actLabel", act_label(r.act)},
+                             {"read", view_id(r.read)}, {"readLabel", view_label(r.read)}});
         const auto asked = direct ? direct->policies[p].range.lean : Lean::unclear;
         const bool conflict = direct && asked != Lean::unclear && s.lean != Lean::unclear && asked != s.lean;
         policies.push_back({{"id", plan.policies[p].id},
@@ -116,6 +117,10 @@ Json reactions_json(const Plan& plan, const std::vector<PolicyReactions>& reacti
                             {"loudShare", s.loudShare},
                             {"againstButUse", s.againstButUse},
                             {"supportButIdle", s.supportButIdle},
+                            {"readShares", {{"none", s.readShares[0]}, {"glance", s.readShares[1]}, {"full", s.readShares[2]}}},
+                            {"unreadLabel", share_word(s.readShares[0])},
+                            {"fullLean", s.fullLean ? Json(lean_id(*s.fullLean)) : Json(nullptr)},
+                            {"fullLeanLabel", s.fullLean ? Json(lean_label(*s.fullLean)) : Json(nullptr)},
                             {"conflictsWithDirect", conflict}});
     }
     return Json{{"policies", policies}};

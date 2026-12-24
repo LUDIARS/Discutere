@@ -130,10 +130,25 @@ TEST_CASE("plan, edit, analyze, export") {
     CHECK(!reactions[0]["conflictsWithDirect"].get<bool>());
     CHECK(reactions[1]["conflictsWithDirect"].get<bool>());  // 直接は賛成寄り、反応を数えると反対寄り
     CHECK(str::contains(report.body, "## 出そうな反応 (LLM が自由に書いたもの)"));
-    CHECK(str::contains(report.body, "| へえ、そうなんだ | たまに遊ぶ人 | 告知を流し読み | どちらでもない | 多い | 自分からは言わない | 今までどおり |"));
-    CHECK(str::contains(report.body, "人数で見た向きは「はっきりしない」、自分から言う人だけで見ると「賛成寄り」。自分からは言わない人は半数以上。"));
+    CHECK(str::contains(report.body, "| へえ、そうなんだ | たまに遊ぶ人 | 告知を流し読み | どちらでもない | 多い | 自分からは言わない | 今までどおり | 読んでいない |"));
+    CHECK(str::contains(report.body, "人数で見た向きは「はっきりしない」、自分から言う人だけで見ると「賛成寄り」、全部読んだ人だけで見ると「賛成寄り」。"
+                                    "自分からは言わない人は半数以上。中身を読んでいない人は半数以上。"));
     CHECK(str::contains(report.body, "反対と言いながら使う人がいる。賛成と言うが使わない人がいる。"));
     CHECK_EQ(FakeLlm::count(report.body, "向きが逆"), 1u);
+
+    // 全員が全部読むわけではないとしたときの試算。本番の数字は変えず、差として別の節に出す。
+    const auto& limited = result["limitedView"];
+    CHECK_EQ(limited["policies"].size(), 3u);
+    CHECK(std::abs(limited["shares"]["none"].get<double>() - 0.30) < 0.08);
+    CHECK(std::abs(limited["shares"]["full"].get<double>() - 0.25) < 0.08);
+    CHECK(limited["answersChanged"].get<double>() > 0.05);
+    for (const auto& p : limited["policies"]) {
+        CHECK(p["netChange"]["lo"].get<double>() <= p["netChange"]["mid"].get<double>());
+        CHECK(p["netChange"]["mid"].get<double>() <= p["netChange"]["hi"].get<double>());
+        CHECK(p["focus"]["share"].get<double>() > 0);
+    }
+    CHECK(str::contains(report.body, "## 全員が全部読むわけではないとしたら (試算)"));
+    CHECK(report.body.find("## 全員が全部読むわけではないとしたら") > report.body.find("## この結果を決めているもの"));
     const auto samples = call_of("reactions").prompt;
     CHECK(str::contains(samples, "# 実際の感想"));
     for (const auto& voice : many_voices())

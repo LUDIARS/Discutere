@@ -155,12 +155,44 @@ struct FitSummary {
     int totalReplications = 0;
 };
 
+/**
+ * 「全員が全部読むわけではない」としたときの試算 (spec §4.1)。
+ * 本番の計算は変えず、同じ人たちの読む深さだけを限って比べる。割合は作業値なので、読む人を少なく / 多く置いた場合も回す。
+ */
+struct LimitedViewPolicy {
+    /** 賛成 - 反対 の変化。mid = 既定の割合、lo..hi = 読む人を少なく / 多く置いた場合まで含めた範囲。 */
+    Interval netChange;
+    /** 「どちらでもない」の割合の変化 (既定の割合)。 */
+    double neutralChange = 0;
+    /** 賛成 - 反対 の高い順の順位 (1 から、1 ポイントに丸めて同じなら同順位)。全員が全部読む場合と、限った場合。 */
+    int rank = 1;
+    int rankLimited = 1;
+    /** 1 点だけ読んだ人がいちばん多く見た点 (軸か副作用) と、その人たちの中での割合。いなければ nullopt。 */
+    std::optional<Reason> focus;
+    double focusShare = 0;
+};
+struct LimitedViewResult {
+    /** 置いた割合 (読んでいない / 全部読んだ)。 */
+    LimitedView assumed;
+    /** できた回答者の中での割合。 */
+    double noneShare = 0;
+    double glanceShare = 0;
+    double fullShare = 0;
+    /** 賛成・中立・反対 のどれかが変わった答えの割合 (同じ人どうしで比べる)。 */
+    double answersChanged = 0;
+    std::vector<LimitedViewPolicy> policies;
+    /** 読む人の割合を 3 通りに置いたどれかで、施策の順位が変わったか。 */
+    bool rankChanged = false;
+};
+
 struct SurveyResult {
     /** 今のままで満足と答えた割合。 */
     Interval satisfied;
     std::vector<PolicyResult> policies;
     std::vector<DirectionResult> directions;
     std::vector<Ablation> ablations;
+    /** 本番が「全員が全部読む」計算のときだけ出す。 */
+    std::optional<LimitedViewResult> limitedView;
     FitSummary fit;
     /** 多次元ベクトル分析 (PLS + 回答者軸×施策軸交互作用 + 球面 k-means + SVD 2D 射影)。 */
     MultidimResult multidim;
