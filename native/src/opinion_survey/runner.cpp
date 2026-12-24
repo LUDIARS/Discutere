@@ -70,6 +70,24 @@ void guarded(const std::string& id, Fn&& fn) {
     }
 }
 
+/** 割合 (shares) は、あとで実際の数字と照らすために残す。報告と画面は言葉だけを読む。 */
+Json direct_json(const Plan& plan, const DirectAnswer& direct) {
+    Json policies = Json::array();
+    for (std::size_t p = 0; p < direct.policies.size(); ++p) {
+        const auto& split = direct.policies[p];
+        policies.push_back({{"id", plan.policies[p].id},
+                            {"lean", lean_id(split.range.lean)},
+                            {"leanLabel", lean_label(split.range.lean)},
+                            {"oppositePossible", split.range.oppositePossible},
+                            {"rangeLabel", lean_range_label(split.range)},
+                            {"shares", split.shares}});
+    }
+    return Json{{"leanAt", LEAN_AT},
+                {"halfWidth", LEAN_HALF_WIDTH},
+                {"rankCorrelation", direct.rankCorrelation ? Json(*direct.rankCorrelation) : Json(nullptr)},
+                {"policies", policies}};
+}
+
 Json writing_json(const Plan& plan, const Writing& writing, const SurveyResult& result) {
     Json opinions = Json::array(), proposals = Json::array();
     for (const auto& o : writing.opinions) {
@@ -155,23 +173,18 @@ void run_survey_job(const std::string& id, const SurveyDeps& deps) {
         json["personas"] = {{"count", in.personas.size()}, {"source", personas.source}, {"version", personas.version},
                             {"experienceSource", personas.experienceSource}, {"experienceVersion", personas.experienceVersion}, {"note", personas.note}};
         Json notes = Json::array();
-        // 見比べと文章は、できなくても分析の結果は残す。できなかったことは結果に書く。
-        json["crossCheck"] = nullptr;
-        if (deps.crossCheckRespondents > 0) {
-            try {
-                const auto check = elicitor.cross_check(result, in.personas, deps.crossCheckRespondents);
-                json["crossCheck"] = {{"respondents", check.respondents},
-                                      {"sameSide", check.sameSide},
-                                      {"rankCorrelation", check.rankCorrelation ? Json(*check.rankCorrelation) : Json(nullptr)},
-                                      {"directMean", check.directMean},
-                                      {"modelMean", check.modelMean}};
-            } catch (const std::exception& e) {
-                notes.push_back(std::string("擬似人格の直接回答との見比べはできていません: ") + e.what());
-            }
+        // 割れ方と文章は、できなくても分析の結果は残す。できなかったことは結果に書き、計算の賛成率では代えない (DI-OS-12)。
+        std::optional<DirectAnswer> direct;
+        json["direct"] = nullptr;
+        try {
+            direct = elicitor.ask_split(to_request(row->request), result);
+            json["direct"] = direct_json(result.blended, *direct);
+        } catch (const std::exception& e) {
+            notes.push_back(std::string("賛否の向きは出せていません: ") + e.what());
         }
         json["writing"] = {{"opinions", Json::array()}, {"proposals", Json::array()}};
         try {
-            json["writing"] = writing_json(result.blended, elicitor.write(result), result);
+            json["writing"] = writing_json(result.blended, elicitor.write(result, direct), result);
         } catch (const std::exception& e) {
             notes.push_back(std::string("意見と提案の文章はできていません: ") + e.what());
         }

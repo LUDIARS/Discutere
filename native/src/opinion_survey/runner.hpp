@@ -24,8 +24,6 @@ struct SurveyDeps {
     SurveyOptions options;
     /** 1 調査で使う感想の上限。 */
     int maxVoices = 120;
-    /** 直接回答の見比べに使う人数 (0 で省く)。 */
-    int crossCheckRespondents = 12;
 };
 
 /** 議題・タグ・貼り付けた感想などを検査して保存用の JSON にする。不正なら std::runtime_error。 */

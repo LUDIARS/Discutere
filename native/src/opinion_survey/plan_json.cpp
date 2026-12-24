@@ -79,6 +79,7 @@ Json policy_json(const Plan& plan, const PolicyResult& r) {
              {"signShare", r.signShare},
              {"bestShare", r.bestShare},
              {"bySegment", segments_json(plan, r.netBySegment, r.segmentSignShare, 1)},
+             {"leanBySegment", segments_json(plan, r.leanBySegment, r.segmentLeanShare, 1)},
              {"netByBand", r.netByBand},
              {"bandSlope", r.bandSlope},
              {"pattern", pattern_id(r.pattern)},
@@ -105,7 +106,21 @@ Json policy_json(const Plan& plan, const PolicyResult& r) {
                            {"text", reason_text(plan, r.policy, reason.kind, reason.index, reason.side)}});
     }
     out["reasons"] = std::move(reasons);
+    Json losses = Json::array();
+    for (const auto& effect : policy.sideEffects) losses.push_back(effect.label);
+    out["sideEffects"] = std::move(losses);
     return out;
+}
+
+/** 計算した 賛成 - 反対 の高い順の順位 (1 から)。1 ポイントに丸めて同じなら、rank〜rankTo の同順位にする。 */
+void add_ranks(const std::vector<PolicyResult>& results, Json& policies) {
+    const auto net = [](const PolicyResult& r) { return std::round((r.support.mid - r.against.mid) * 100); };
+    for (std::size_t p = 0; p < results.size(); ++p) {
+        const auto better = std::ranges::count_if(results, [&](const PolicyResult& other) { return net(other) > net(results[p]); });
+        const auto same = std::ranges::count_if(results, [&](const PolicyResult& other) { return net(other) == net(results[p]); });
+        policies[p]["rank"] = better + 1;
+        policies[p]["rankTo"] = better + same;
+    }
 }
 
 std::string fixed(double value) {
@@ -314,6 +329,7 @@ Json result_to_json(const SurveyResult& result) {
                                 {"simulatedHigh", d.check.simulatedHigh}}}});
     }
     for (const auto& p : result.policies) policies.push_back(policy_json(plan, p));
+    add_ranks(result.policies, policies);
     for (const auto& a : result.ablations)
         ablations.push_back({{"id", a.id}, {"label", a.label}, {"netChange", a.netChange}, {"effectChange", a.effectChange},
                              {"answersChanged", a.answersChanged}});
@@ -364,7 +380,8 @@ Json result_to_json(const SurveyResult& result) {
                                  {"support", interval_json(mp.support)},
                                  {"neutral", interval_json(mp.neutral)},
                                  {"against", interval_json(mp.against)},
-                                 {"net", interval_json(mp.net)}});
+                                 {"net", interval_json(mp.net)},
+                                 {"lean", {{"value", interval_json(mp.lean)}, {"clear", clear_side(mp.lean, mp.leanShare)}}}});
         }
         by_market.push_back({{"id", m.id},
                              {"label", m.label},

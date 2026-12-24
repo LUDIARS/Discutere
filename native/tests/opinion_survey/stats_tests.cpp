@@ -6,6 +6,7 @@
 #include "check.hpp"
 #include "opinion_survey/calibration.hpp"
 #include "opinion_survey/diffusion.hpp"
+#include "opinion_survey/lean.hpp"
 #include "opinion_survey/multidim.hpp"
 #include "opinion_survey/regression.hpp"
 #include "opinion_survey/rng.hpp"
@@ -334,6 +335,25 @@ TEST_CASE("classify_support requires consistent band slope for front_only and ma
     CHECK(classify_support({{0.25, 0.25, 0.25, 0.25, 0.25}, 0.55, 0.30, false, false, 1.0}) == SupportPattern::tailwind);
     CHECK(classify_support({{0.3, -0.2, 0.2, -0.2, 0.3}, 0.45, 0.30, false, false, 1.0}) != SupportPattern::front_only);
     CHECK(classify_support({{0.3, -0.2, 0.2, -0.2, 0.3}, 0.45, 0.30, false, false, 1.0}) != SupportPattern::majority_led);
+}
+
+TEST_CASE("a lean needs 20 points, and only 40 rules out the other side") {
+    const auto is = [](double support, double against, Lean lean, bool opposite) {
+        const auto r = read_lean(support, against);
+        return r.lean == lean && r.oppositePossible == opposite;
+    };
+    CHECK(is(0.60, 0.20, Lean::support, false));
+    CHECK(is(0.59, 0.20, Lean::support, true));
+    CHECK(is(0.60, 0.40, Lean::support, true));  // 0.6 - 0.4 は 0.2 より僅かに小さい端数になる
+    CHECK(is(0.49, 0.30, Lean::unclear, true));
+    CHECK(is(0.33, 0.33, Lean::unclear, true));
+    CHECK(is(0.40, 0.60, Lean::against, true));
+    CHECK(is(0.20, 0.59, Lean::against, true));
+    CHECK(is(0.20, 0.60, Lean::against, false));
+    // どれだけ大きく見積もっても、幅に「はっきりしない」は残る。
+    CHECK(lean_range_label(read_lean(1, 0)) == "はっきりしない〜賛成寄り");
+    CHECK(lean_range_label(read_lean(0, 1)) == "反対寄り〜はっきりしない");
+    CHECK(lean_range_label(read_lean(0.55, 0.25)) == "反対寄り〜賛成寄り (逆もありうる)");
 }
 
 DI_TEST_MAIN()

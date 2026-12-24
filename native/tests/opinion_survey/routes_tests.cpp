@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 
 #include "check.hpp"
 #include "opinion_survey/fake_llm.hpp"
@@ -50,6 +51,17 @@ Json many_voices() {
     return out;
 }
 
+/** 「施策への賛否」と「施策どうしの違い」に % も pt も無く、型の名前がどこにも無いか。 */
+bool no_computed_level(const std::string& report, const Json& result) {
+    const auto from = report.find("## 施策への賛否"), to = report.find("## 集団比");
+    if (from == std::string::npos || to == std::string::npos) return false;
+    const auto part = report.substr(from, to - from);
+    for (const auto& p : result["policies"])
+        if (str::contains(part, p["patternLabel"].get<std::string>())) return false;
+    return !str::contains(part, "%") && !str::contains(part, "pt") && !str::contains(report, "強い反対") &&
+           !str::contains(report, "今のままで満足");
+}
+
 } // namespace
 
 TEST_CASE("plan, edit, analyze, export") {
@@ -70,7 +82,7 @@ TEST_CASE("plan, edit, analyze, export") {
     CHECK_EQ(result["materialVoices"].get<int>() + result["holdoutVoices"].get<int>(), 60);
     CHECK_EQ(result["directions"][0]["check"]["status"].get<std::string>(), std::string("match"));
     CHECK_EQ(result["writing"]["proposals"].size(), 1u);
-    CHECK_EQ(app.llm->stages.size(), 7u);  // 設計・経験則・印 2・直接回答 2・文章
+    CHECK_EQ(app.llm->stages.size(), 6u);  // 設計・経験則・印 2・割れ方・文章
 
     const auto csv = app.call("GET", "/api/survey/" + id + "/matrix");
     CHECK_EQ(csv.status, 200);
@@ -83,6 +95,38 @@ TEST_CASE("plan, edit, analyze, export") {
     CHECK(!str::contains(report.body, "person:goal"));
     CHECK(!str::contains(report.body, "単一の意見分布"));
     CHECK(!str::contains(report.body, "照合はまだしていない"));
+
+    // 賛否は直接の答えの向きと幅だけ。計算の賛成率と型は出さない。
+    CHECK_EQ(result["direct"]["policies"].size(), 3u);
+    CHECK_EQ(result["direct"]["policies"][0]["lean"].get<std::string>(), std::string("support"));
+    CHECK(str::contains(report.body, "| 天井を半分にする | 賛成寄り | はっきりしない〜賛成寄り |"));
+    CHECK(str::contains(report.body, "| 引き継ぎを足す | 賛成寄り | 反対寄り〜賛成寄り (逆もありうる) |"));
+    CHECK(str::contains(report.body, "先に引いた人の投資が目減りする"));
+    CHECK(no_computed_level(report.body, result));
+    CHECK(str::contains(app.llm->calls.back().prompt, "天井を半分にする: 向き (LLM の見積もり) = 賛成寄り"));  // 文章づくりにも直接の答えが渡る
+    CHECK_EQ(result["policies"][0]["sideEffects"].size(), 1u);
+
+    // 並びは計算の 賛成 - 反対 の高い順で、1 ポイントに丸めて同じなら同順位。
+    const auto net = [](const Json& p) { return std::round((p["support"]["mid"].get<double>() - p["against"]["mid"].get<double>()) * 100); };
+    int ranks = 0;
+    for (const auto& p : result["policies"]) {
+        ranks += p["rank"].get<int>() + p["rankTo"].get<int>();
+        for (const auto& q : result["policies"]) {
+            if (net(p) > net(q)) CHECK(p["rankTo"].get<int>() < q["rank"].get<int>());
+            if (net(p) == net(q)) CHECK_EQ(p["rank"].get<int>(), q["rank"].get<int>());
+        }
+    }
+    CHECK_EQ(ranks, 12);  // 1〜3 位。同順位でも合計は同じ
+
+    // 層の列が入れ替わっていないこと。順位の範囲の書き方。
+    Json sided = result;
+    sided["policies"][0]["rank"] = 2;
+    sided["policies"][0]["rankTo"] = 3;
+    const auto layer = [](const char* label, double mid, bool clear) {
+        return Json{{"id", label}, {"label", label}, {"value", {{"mid", mid}, {"lo", mid}, {"hi", mid}}}, {"clear", clear}};
+    };
+    sided["policies"][0]["leanBySegment"] = Json::array({layer("上の層", 0.3, true), layer("下の層", -0.3, true), layer("迷う層", 0.3, false)});
+    CHECK(str::contains(survey_report("t", sided), "| 天井を半分にする | 2〜3 位 | 上の層 | 下の層 | 先に引いた人の投資が目減りする |"));
     CHECK(!str::contains(json_stringify(result), "天井が深すぎる"));  // 感想の本文は結果に出ない
 
     // 安定度キーが無い旧 JSON でも余分な「やり直しで派閥あり」句を出さないこと、不安定な派閥は「不安定」と明示すること。
@@ -123,12 +167,60 @@ TEST_CASE("a plan with changed axes asks for the rules again") {
 TEST_CASE("analysis survives when only the text stage fails") {
     App app;
     app.llm->override_["writing"] = [](const std::string&) { return std::string(); };
-    app.llm->override_["answers"] = [](const std::string&) { return std::string(); };
+    app.llm->override_["split"] = [](const std::string&) { return std::string(); };
     const auto id = app.create({{"topic", "a"}, {"autoRun", true}});
     const auto result = app.get(id)["result"];
     CHECK(result["policies"].size() == 3);
-    CHECK(result["crossCheck"].is_null());
+    CHECK(result.contains("direct") && result["direct"].is_null());
     CHECK_EQ(result["notes"].size(), 2u);
+    CHECK(str::contains(result["notes"][0].get<std::string>(), "賛否の向きは出せていません"));
+    const auto report = app.call("GET", "/api/survey/" + id + "/report").body;
+    CHECK(str::contains(report, "賛否の向きは出せていない"));
+    CHECK(!str::contains(report, "より前のもの"));
+    CHECK(!str::contains(report, "上の表と順番が"));
+    CHECK(no_computed_level(report, result));
+}
+
+TEST_CASE("a result saved before the direct estimate is still readable and asks for a rerun") {
+    App app;
+    const auto id = app.create({{"topic", "a"}, {"autoRun", true}});
+    Json old = app.get(id)["result"];
+    old.erase("direct");
+    old["crossCheck"] = {{"respondents", 12}, {"sameSide", 0.5}, {"rankCorrelation", 0.1}};
+    for (auto& p : old["policies"])
+        for (const char* key : {"leanBySegment", "sideEffects", "rank", "rankTo"}) p.erase(key);
+    Json market{{"id", "jp"}, {"label", "日本"}, {"marketShare", 1.0}, {"respondents", 400}, {"policies", Json::array()}};
+    market["policies"].push_back({{"id", "shallow"}, {"net", {{"mid", -0.4}, {"lo", -0.5}, {"hi", -0.3}}}});
+    old["byMarket"] = Json::array({market});
+    const auto report = survey_report("a", old);
+    CHECK(str::contains(report, "向きの見積もりより前のもの"));
+    CHECK(str::contains(report, "| やり直すと出る | やり直すと出る | やり直すと出る | やり直すと出る |"));
+    CHECK(str::contains(report, "| 日本 | 100% | 400 | やり直すと出る |"));
+    CHECK(!str::contains(report, "出せていない"));
+    CHECK(!str::contains(report, "-40pt"));
+    CHECK(no_computed_level(report, old));
+}
+
+TEST_CASE("markets are shown against the whole, and a weak agreement is warned about") {
+    App app;
+    const auto id = app.create({{"topic", "a"}});
+    auto plan = app.get(id)["plan"];
+    plan["markets"] = {{{"id", "jp"}, {"label", "日本"}, {"marketShare", 0.5}, {"segmentShares", {{"light", 0.95}, {"core", 0.05}}}},
+                       {{"id", "na"}, {"label", "北米"}, {"marketShare", 0.5}, {"segmentShares", {{"light", 0.05}, {"core", 0.95}}}}};
+    CHECK_EQ(app.call("POST", "/api/survey/" + id + "/run", Json{{"plan", plan}}).status, 202);
+    CHECK(wait_surveys_idle_for_test(60s));
+    auto result = app.get(id)["result"];
+    CHECK_EQ(result["byMarket"].size(), 2u);
+    CHECK(result["byMarket"][0]["policies"][0]["lean"]["clear"].is_boolean());
+    result["byMarket"][0]["policies"][0]["lean"] = {{"value", {{"mid", 0.2}, {"lo", 0.1}, {"hi", 0.3}}}, {"clear", true}};
+    result["byMarket"][0]["policies"][1]["lean"] = {{"value", {{"mid", -0.2}, {"lo", -0.3}, {"hi", -0.1}}}, {"clear", true}};
+    result["byMarket"][0]["policies"][2]["lean"] = {{"value", {{"mid", 0.2}, {"lo", -0.3}, {"hi", 0.3}}}, {"clear", false}};
+    result["direct"]["rankCorrelation"] = 0.1;
+    const auto report = survey_report("a", result);
+    CHECK(str::contains(report, "| 全体より賛成に寄る | 全体より反対に寄る | 違いははっきりしない |"));
+    CHECK(str::contains(report, "直接の答えと計算の並びが合わない"));
+    result["direct"]["rankCorrelation"] = 0.5;
+    CHECK(!str::contains(survey_report("a", result), "直接の答えと計算の並びが合わない"));
 }
 
 TEST_CASE("a rerun reads as running from the moment it is accepted") {
@@ -137,7 +229,7 @@ TEST_CASE("a rerun reads as running from the moment it is accepted") {
     CHECK_EQ(app.get(id)["status"].get<std::string>(), std::string("done"));
     std::promise<void> release;
     auto gate = release.get_future().share();
-    app.llm->override_["answers"] = [gate](const std::string&) { gate.wait(); return std::string(); };
+    app.llm->override_["split"] = [gate](const std::string&) { gate.wait(); return std::string(); };
     CHECK_EQ(app.call("POST", "/api/survey/" + id + "/run", Json::object()).status, 202);
     CHECK_EQ(app.get(id)["status"].get<std::string>(), std::string("running"));
     CHECK_EQ(app.call("DELETE", "/api/survey/" + id).status, 409);

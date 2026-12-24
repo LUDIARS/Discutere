@@ -1,13 +1,14 @@
 #pragma once
-// LLM に聞くところ (spec §3.3, §9)。呼び出しは 1 調査あたり既定で 6〜8 回に収まる。
+// LLM に聞くところ (spec §3.3, §9)。呼び出しは 1 調査あたり既定で 5〜7 回に収まる。
 //
 //   1. 設計      施策の軸・施策・副作用・セグメント
 //   2. 経験則    セグメント × 軸 の表 (実際の感想は見せない。後で混ぜる・照合するため)
 //   3. 印つけ    感想を軸に当てはめる (40 件ごとに 1 回。どちらの用途の感想かは伝えない)
-//   4. 直接回答  擬似人格になりきって答えさせ、計算で作った回答と見比べる
+//   4. 割れ方    施策ごとの賛否の割れ方を、集団のまま直接見積もらせる (計算の結果は見せない)
 //   5. 文章      代表の意見と提案 (数値は計算の結果だけを使う)
 //
 // 形が合わない応答は、理由を添えて 1 回だけ聞き直す。それでも合わなければ std::runtime_error。
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -15,6 +16,7 @@
 
 #include "base/json.hpp"
 #include "opinion_survey/analysis.hpp"
+#include "opinion_survey/lean.hpp"
 #include "opinion_survey/types.hpp"
 #include "persona_engine/llm/client.hpp"
 
@@ -37,15 +39,18 @@ struct CallStats {
     bool costKnown = true;
 };
 
-/** 擬似人格の直接回答と、計算で作った回答の見比べ。 */
-struct CrossCheck {
-    int respondents = 0;
-    /** 同じ人・同じ案で、賛成 / 中立 / 反対 の側が同じだった割合。 */
-    double sameSide = 0;
-    /** 施策の平均点の順位相関 (Spearman)。施策が 3 件未満なら nullopt。 */
+/** LLM に集団の割れ方を直接聞いた答え。割合は保存だけして、報告と画面には向きと幅を出す。 */
+struct DirectAnswer {
+    struct PolicySplit {
+        /** 強く反対, 反対, どちらでもない, 賛成, 強く賛成 (合計 1)。 */
+        std::array<double, 5> shares{};
+        LeanRange range;
+        double net() const { return shares[3] + shares[4] - shares[0] - shares[1]; }
+    };
+    /** Plan::policies と同じ順。 */
+    std::vector<PolicySplit> policies;
+    /** 計算で作った回答の 賛成 - 反対 との、施策の順位相関 (Spearman)。施策が 3 件未満なら nullopt。 */
     std::optional<double> rankCorrelation;
-    std::vector<double> directMean;
-    std::vector<double> modelMean;
 };
 
 struct WrittenOpinion {
@@ -74,10 +79,10 @@ public:
     Plan fill_rules(Plan plan);
     /** 3. */
     std::vector<ImpressionTag> tag_voices(const Plan& plan, const std::vector<std::string>& voices);
-    /** 4. panel の先頭から count 人に答えさせる。 */
-    CrossCheck cross_check(const SurveyResult& result, const std::vector<PersonaTrait>& personas, int count = 12);
-    /** 5. */
-    Writing write(const SurveyResult& result);
+    /** 4. 施策は result の案 (人が直したあと) から取り、副作用と計算の結果は渡さない。 */
+    DirectAnswer ask_split(const SurveyRequest& request, const SurveyResult& result);
+    /** 5. direct が無ければ、賛否の向きは「出せていない」と伝える。 */
+    Writing write(const SurveyResult& result, const std::optional<DirectAnswer>& direct);
 
     const CallStats& stats() const { return stats_; }
 
