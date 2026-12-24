@@ -80,10 +80,13 @@ Json direct_json(const Plan& plan, const DirectAnswer& direct) {
                             {"leanLabel", lean_label(split.range.lean)},
                             {"oppositePossible", split.range.oppositePossible},
                             {"rangeLabel", lean_range_label(split.range)},
+                            {"shrunkNet", split.shrunkNet()},
                             {"shares", split.shares}});
     }
     return Json{{"leanAt", LEAN_AT},
                 {"halfWidth", LEAN_HALF_WIDTH},
+                {"shrinkage", DIRECT_SHRINKAGE},
+                {"structuredCard", direct.structuredCard},
                 {"rankCorrelation", direct.rankCorrelation ? Json(*direct.rankCorrelation) : Json(nullptr)},
                 {"policies", policies}};
 }
@@ -189,7 +192,9 @@ void run_survey_job(const std::string& id, const SurveyDeps& deps) {
             notes.push_back(std::string("意見と提案の文章はできていません: ") + e.what());
         }
         json["notes"] = notes;
-        json["llm"] = {{"calls", elicitor.stats().calls}, {"costUsd", elicitor.stats().costKnown ? Json(elicitor.stats().costUsd) : Json(nullptr)}};
+        json["llm"] = {{"model", elicitor.stats().model},
+                       {"calls", elicitor.stats().calls},
+                       {"costUsd", elicitor.stats().costKnown ? Json(elicitor.stats().costUsd) : Json(nullptr)}};
 
         Json input{{"engineVersion", ENGINE_VERSION},
                    {"plan", to_json(in.plan)},

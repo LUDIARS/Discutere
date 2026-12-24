@@ -51,7 +51,7 @@ Json many_voices() {
     return out;
 }
 
-/** 「施策への賛否」と「施策どうしの違い」に % も pt も無く、型の名前がどこにも無いか。 */
+/** 「施策への賛否」に % も pt も無く、型の名前がどこにも無いか。 */
 bool no_computed_level(const std::string& report, const Json& result) {
     const auto from = report.find("## 施策への賛否"), to = report.find("## 集団比");
     if (from == std::string::npos || to == std::string::npos) return false;
@@ -82,6 +82,9 @@ TEST_CASE("plan, edit, analyze, export") {
     CHECK_EQ(result["materialVoices"].get<int>() + result["holdoutVoices"].get<int>(), 60);
     CHECK_EQ(result["directions"][0]["check"]["status"].get<std::string>(), std::string("match"));
     CHECK_EQ(result["writing"]["proposals"].size(), 1u);
+    CHECK_EQ(result["llm"]["model"].get<std::string>(), std::string("default"));
+    CHECK(result["policies"][0].contains("behavioralGap"));
+    CHECK(result["policies"][0].contains("biasBreakdown"));
     CHECK_EQ(app.llm->stages.size(), 6u);  // 設計・経験則・印 2・割れ方・文章
 
     const auto csv = app.call("GET", "/api/survey/" + id + "/matrix");
@@ -91,6 +94,9 @@ TEST_CASE("plan, edit, analyze, export") {
     const auto report = app.call("GET", "/api/survey/" + id + "/report");
     CHECK(str::contains(report.body, "天井を半分にする"));
     CHECK(str::contains(report.body, "実在の遊び手ではない"));
+    CHECK(str::contains(report.body, "## 非合理バイアスによるズレ"));
+    CHECK(str::contains(report.body, "見積もりと文章生成に使用したモデル: `default`"));
+    CHECK(!str::contains(report.body, "86 件のうち 55 件"));
     CHECK(!str::contains(report.body, "axis:depth"));
     CHECK(!str::contains(report.body, "person:goal"));
     CHECK(!str::contains(report.body, "単一の意見分布"));
@@ -177,7 +183,7 @@ TEST_CASE("analysis survives when only the text stage fails") {
     const auto report = app.call("GET", "/api/survey/" + id + "/report").body;
     CHECK(str::contains(report, "賛否の向きは出せていない"));
     CHECK(!str::contains(report, "より前のもの"));
-    CHECK(!str::contains(report, "上の表と順番が"));
+    CHECK(!str::contains(report, "下の LLM 事前見積もりと順番が"));
     CHECK(no_computed_level(report, result));
 }
 

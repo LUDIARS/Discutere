@@ -42,6 +42,9 @@ std::string_view kind_id(ReasonKind kind) {
     case ReasonKind::side_effect: return "side_effect";
     case ReasonKind::change: return "change";
     case ReasonKind::mood: return "mood";
+    case ReasonKind::sunk_cost: return "sunk_cost";
+    case ReasonKind::inequity: return "inequity";
+    case ReasonKind::default_reactance: return "default_reactance";
     }
     return "axis";
 }
@@ -86,6 +89,17 @@ Json policy_json(const Plan& plan, const PolicyResult& r) {
              {"patternLabel", pattern_label(r.pattern)},
              {"strictNet", r.strictNet},
              {"optimisticNet", r.optimisticNet},
+             {"rationalNet", interval_json(r.rationalNet)},
+             {"behavioralGap", interval_json(r.behavioralGap)},
+             {"longTermNet", interval_json(r.longTermNet)},
+             {"biasBreakdown",
+              {{"lossAversion", r.biasBreakdown.lossAversion},
+               {"sunkCost", r.biasBreakdown.sunkCost},
+               {"inequity", r.biasBreakdown.inequity},
+               {"presentBias", r.biasBreakdown.presentBias},
+               {"defaultEffect", r.biasBreakdown.defaultEffect},
+               {"probabilitySalience", r.biasBreakdown.probabilitySalience},
+               {"total", r.biasBreakdown.total()}}},
              {"diffusion", diffusion_json(r.diffusion)},
              {"reach", interval_json(r.reach)},
              {"shape", shape_id(r.shape)},
@@ -145,7 +159,20 @@ Json to_json(const Plan& plan) {
         for (const auto& e : p.sideEffects)
             effects.push_back({{"label", e.label}, {"segment", e.segmentId}, {"strength", e.strength},
                                {"scope", e.scope.empty() ? std::string("external") : e.scope}});
-        policies.push_back({{"id", p.id}, {"label", p.label}, {"levels", levels}, {"optional", p.optional}, {"sideEffects", effects}});
+        Json pol_json{{"id", p.id}, {"label", p.label}, {"levels", levels}, {"optional", p.optional}, {"sideEffects", effects}};
+        const auto& bp = p.behavioral;
+        const bool has_beh = (!bp.defaultMode.empty() && bp.defaultMode != "auto") || bp.sunkCostThreat > 0 ||
+                             bp.inequityTrigger > 0 || bp.delayedBenefit > 0 || bp.delayedCost > 0 ||
+                             std::abs(bp.probabilitySalience) > 1e-9;
+        if (has_beh) {
+            pol_json["behavioral"] = {{"defaultMode", bp.defaultMode.empty() ? std::string("auto") : bp.defaultMode},
+                                      {"sunkCostThreat", bp.sunkCostThreat},
+                                      {"inequityTrigger", bp.inequityTrigger},
+                                      {"delayedBenefit", bp.delayedBenefit},
+                                      {"delayedCost", bp.delayedCost},
+                                      {"probabilitySalience", bp.probabilitySalience}};
+        }
+        policies.push_back(std::move(pol_json));
     }
     for (const auto& s : plan.segments) {
         Json profile = Json::object();
@@ -206,7 +233,7 @@ Plan plan_from_json(const Json& json) {
     }
     for (const auto& raw : json_array(json, "policies")) {
         if (plan.policies.size() >= 12) throw std::runtime_error("施策は 12 件までです");
-        Policy policy{identifier(raw), text(raw, "label", 80), {}, {}, 0.0};
+        Policy policy{identifier(raw), text(raw, "label", 80), {}, {}, 0.0, {}};
         const auto& levels = json_object(raw, "levels");
         for (const auto& axis : plan.axes) policy.levels.push_back(number(levels, axis.id, -1, 1));
         for (const auto& effect : json_array(raw, "sideEffects")) {
@@ -223,6 +250,21 @@ Plan plan_from_json(const Json& json) {
             policy.sideEffects.push_back({text(effect, "label", 100), std::move(segment), number(effect, "strength", 0, 2), std::move(scope)});
         }
         if (raw.contains("optional")) policy.optional = number(raw, "optional", 0, 1);
+        if (raw.contains("behavioral") && raw["behavioral"].is_object()) {
+            const auto& b = raw["behavioral"];
+            if (b.contains("defaultMode") && !b["defaultMode"].is_null()) {
+                auto mode = str::trim(json_string(b, "defaultMode"));
+                if (mode.empty()) mode = "auto";
+                if (mode != "auto" && mode != "mandatory" && mode != "opt_in" && mode != "opt_out")
+                    throw std::runtime_error("defaultMode は auto / mandatory / opt_in / opt_out にしてください");
+                policy.behavioral.defaultMode = std::move(mode);
+            }
+            if (b.contains("sunkCostThreat")) policy.behavioral.sunkCostThreat = number(b, "sunkCostThreat", 0, 1);
+            if (b.contains("inequityTrigger")) policy.behavioral.inequityTrigger = number(b, "inequityTrigger", 0, 1);
+            if (b.contains("delayedBenefit")) policy.behavioral.delayedBenefit = number(b, "delayedBenefit", 0, 1);
+            if (b.contains("delayedCost")) policy.behavioral.delayedCost = number(b, "delayedCost", 0, 1);
+            if (b.contains("probabilitySalience")) policy.behavioral.probabilitySalience = number(b, "probabilitySalience", -1, 1);
+        }
         plan.policies.push_back(std::move(policy));
     }
     const auto& rules = json_array(json, "rules");
@@ -298,6 +340,9 @@ std::string reason_text(const Plan& plan, std::size_t policy, ReasonKind kind, s
         return axis.label + "が「" + toward + "」へ寄るの" + (amount > 0 ? "が合う" : amount < 0 ? "が合わない" : "を決めきれない");
     }
     if (kind == ReasonKind::change) return "今から変わること自体が負担";
+    if (kind == ReasonKind::sunk_cost) return "これまでの投資や積み上げが目減りする";
+    if (kind == ReasonKind::inequity) return "他の層との不公平感が大きい";
+    if (kind == ReasonKind::default_reactance) return "初期設定で勝手に変わることへの抵抗感";
     return "直近の体験に左右されている";
 }
 

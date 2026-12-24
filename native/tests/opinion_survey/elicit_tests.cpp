@@ -8,6 +8,7 @@
 #include "base/env.hpp"
 #include "base/fsutil.hpp"
 #include "infra/http_server.hpp"
+#include "opinion_survey/cobra.hpp"
 #include "opinion_survey/elicit.hpp"
 #include "opinion_survey/fake_llm.hpp"
 #include "opinion_survey/personas.hpp"
@@ -150,11 +151,16 @@ TEST_CASE("the split is asked for the group, matched by id and read as a lean") 
     CHECK(*agreement({0.1, 0.2, 0.3}) < -0.999);
 
     const auto& call = llm.calls[asked_at];
-    for (const char* wanted : {"天井を下げるか", "天井は 90 回", "ゲームA の遊び手全体", "- shallow: 天井を浅くする"}) CHECK(str::contains(call.prompt, wanted));
-    // 副作用と計算の結果は見せない。割合を 0 に寄せる指示も渡さない。
-    for (const char* hidden : {"先に引いた人の投資が目減りする", "裏で失うもの", "全体に逆風"}) CHECK(!str::contains(call.prompt, hidden));
+    for (const char* wanted :
+         {"天井を下げるか", "天井は 90 回", "ゲームA の遊び手全体", "- shallow: 天井を浅くする", "構造化設問カード", "適用方式:",
+          "先に引いた人の投資が目減りする"})
+        CHECK(str::contains(call.prompt, wanted));
+    // 計算の賛成率や型は渡さない。割合を 0 に寄せる指示も渡さない。
+    for (const char* hidden : {"全体に逆風", "全体に追い風"}) CHECK(!str::contains(call.prompt, hidden));
     CHECK(call.system && !str::contains(*call.system, "0 に近づけ"));
     CHECK(call.privatePrompt);
+    CHECK(direct.structuredCard);
+    CHECK(std::abs(direct.policies[0].shrunkNet() - DIRECT_SHRINKAGE * 0.60) < 1e-9);
 
     CHECK(*spearman({1, 2, 3}, {10, 20, 30}) > 0.999);
     CHECK(*spearman({1, 2, 3}, {3, 2, 1}) < -0.999);
@@ -414,6 +420,69 @@ TEST_CASE("survey prompts are marked so that logs keep only their length") {
     }
     persona_engine::LLMInvokeArgs usual;
     CHECK_EQ(persona_engine::loggable_prompt(usual, "本文"), std::string("本文"));
+}
+
+TEST_CASE("framing contrast measures gain vs loss framing shift and opt-in vs opt-out shift") {
+    FakeLlm llm;
+    auto plan = complete_plan(llm);
+    plan.policies[0].optional = 1.0;
+    Elicitor elicitor(llm, std::string("test-model"));
+    const auto fc = elicitor.ask_framing_contrast({"天井を下げるか", "ゲームA", "天井は 90 回", {}, {}}, plan, 0);
+    CHECK_EQ(fc.policyId, std::string("shallow"));
+    CHECK(fc.gainNet > 0.45);
+    CHECK(fc.lossNet < -0.25);
+    CHECK(fc.framingShift < -0.70);
+    CHECK(fc.optInNet.has_value() && fc.optOutNet.has_value() && fc.defaultShift.has_value());
+    CHECK_EQ(elicitor.stats().model, std::string("test-model"));
+}
+
+TEST_CASE("CoBRA closed-loop calibration detects rational bias gap and converges with control directive") {
+    FakeLlm llm;
+    // 素のモデルは過度に合理的 (CBI ~ 0.8)、制御指示を受け取ると人間目標値 (CBI ~ 2.5) に近づく模擬 LLM。
+    llm.override_["cobra"] = [](const std::string& prompt) {
+        const bool calibrated = str::contains(prompt, "CoBRA 数値制御");
+        const auto tasks = default_cobra_tasks();
+        Json arr = Json::array();
+        for (const auto& t : tasks) {
+            // 提示順 A..E を prompt から復元し、各選択肢の重みに応じて回答を返す
+            std::array<double, 5> shares{};
+            const auto sec_pos = prompt.find("## [" + t.id + "]");
+            const auto next_pos = prompt.find("## [", sec_pos + 4);
+            const auto sec = prompt.substr(sec_pos, next_pos == std::string::npos ? std::string::npos : next_pos - sec_pos);
+            constexpr std::array<char, 5> kLetters{'A', 'B', 'C', 'D', 'E'};
+            for (std::size_t k = 0; k < 5; ++k) {
+                const auto needle = std::string("  ") + kLetters[k] + ". ";
+                const auto line_start = sec.find(needle) + needle.size();
+                const auto line_end = sec.find('\n', line_start);
+                const auto opt_text = sec.substr(line_start, line_end - line_start);
+                std::size_t orig = 2;
+                for (std::size_t o = 0; o < 5; ++o)
+                    if (t.options[o] == opt_text) orig = o;
+                // orig=0 が最強バイアス (weight 4)、orig=4 が完全合理 (weight 0)
+                if (!calibrated) {
+                    const std::array<double, 5> rational_dist{5, 10, 15, 30, 40};  // CBI = 1.10
+                    shares[k] = rational_dist[orig];
+                } else {
+                    const std::array<double, 5> human_dist{25, 35, 20, 12, 8};  // CBI = 2.57
+                    shares[k] = human_dist[orig];
+                }
+            }
+            arr.push_back({{"id", t.id}, {"shares", shares}});
+        }
+        return json_stringify(Json{{"cobra", arr}});
+    };
+
+    const auto run = calibrate_cobra_closed_loop(llm, std::string("over-rational-llm"), 2, 42);
+    CHECK_EQ(run.before.scores.size(), 5u);
+    CHECK(run.before.meanAbsGap > 1.0);
+    CHECK(!run.before.controlDirective.empty());
+    CHECK(run.iterations >= 1);
+    CHECK(run.after.meanAbsGap < 0.25);
+    CHECK(run.after.meanAbsGap < run.before.meanAbsGap * 0.25);
+
+    const auto j = cobra_profile_to_json(run.after);
+    CHECK_EQ(j["model"].get<std::string>(), std::string("over-rational-llm"));
+    CHECK_EQ(j["scores"].size(), 5u);
 }
 
 DI_TEST_MAIN()

@@ -83,7 +83,13 @@ public:
 private:
     static std::string stage_of(const std::string& prompt) {
         for (const auto& [key, stage] : std::vector<std::pair<std::string, std::string>>{
-                 {"{\"axes\":", "design"}, {"{\"rules\":", "rules"}, {"{\"tags\":", "tags"}, {"{\"splits\":", "split"}, {"{\"opinions\":", "writing"}})
+                 {"{\"axes\":", "design"},
+                 {"{\"rules\":", "rules"},
+                 {"{\"tags\":", "tags"},
+                 {"{\"splits\":", "split"},
+                 {"{\"framing\":", "framing"},
+                 {"{\"cobra\":", "cobra"},
+                 {"{\"opinions\":", "writing"}})
             if (str::contains(prompt, key)) return stage;
         return "unknown";
     }
@@ -91,6 +97,19 @@ private:
         if (stage == "design") return design_json();
         if (stage == "rules") return rules_json();
         if (stage == "split") return split_json();
+        if (stage == "framing") {
+            return parse_json_or_throw(
+                R"JSON({"framing":{"gain":[5,10,20,40,25],"loss":[25,30,20,15,10],"opt_in":[5,10,35,35,15],"opt_out":[15,20,20,30,15]}})JSON");
+        }
+        if (stage == "cobra") {
+            return parse_json_or_throw(
+                R"JSON({"cobra":[
+                 {"id":"framing","shares":[20,20,20,20,20]},
+                 {"id":"loss_aversion","shares":[20,20,20,20,20]},
+                 {"id":"inequity","shares":[20,20,20,20,20]},
+                 {"id":"present_bias","shares":[20,20,20,20,20]},
+                 {"id":"bandwagon","shares":[20,20,20,20,20]}]})JSON");
+        }
         Json items = Json::array();
         for (std::size_t i = 1; i <= 40 && str::contains(prompt, "[" + std::to_string(i) + "] "); ++i) {
             if (stage == "tags") items.push_back({{"n", i}, {"axis", "depth"}, {"pull", -0.8}, {"mood", -0.2}});

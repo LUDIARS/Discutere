@@ -63,23 +63,7 @@ std::string survey_report(const std::string& topic, const Json& result) {
     if (!checked) out += "\n**実際の感想との照合はまだしていない。** 以下はすべて仮説として読む。\n";
 
     const auto& policies = json_array(result, "policies");
-    // 計算の賛成率は反対に大きく寄るので、ここには出さない (spec §7.1)。
-    out += "\n## 施策への賛否\n\n";
-    if (const auto& direct = json_object(result, "direct"); !direct.empty()) {
-        out += "LLM に「遊び手全体に聞いたらどう割れるか」を直接見積もらせた向きと幅。実在の遊び手に聞いたものではない。\n\n"
-               "| 施策 | 向き | 幅 (実際にありうる範囲) |\n|---|---|---|\n";
-        std::map<std::string, std::string> labels;
-        for (const auto& p : policies) labels[json_string(p, "id")] = json_string(p, "label");
-        for (const auto& p : json_array(direct, "policies"))
-            out += "| " + cell(labels[json_string(p, "id")]) + " | " + json_string(p, "leanLabel") + " | " + json_string(p, "rangeLabel") + " |\n";
-        out += "\n幅は、日本語の投票・調査 86 件で、見積もりと実際の差の 9 割が収まった大きさ。割合の数字は、1 件ずつでは大きく外れるので出さない。\n";
-    } else if (result.contains("direct")) {
-        out += "**賛否の向きは出せていない。** 直接の見積もりが取れなかった (理由は「限界」)。計算の賛成率では代えない。\n";
-    } else {
-        out += "この調査は向きの見積もりより前のもの。分析をやり直すと出る。提案の文章には、前の版の賛成率が入っていることがある。\n";
-    }
-
-    out += "\n## 施策どうしの違い (計算で作った回答から)\n\n経験則・副作用・人格から計算した回答。全体が反対に寄る癖があるので、賛成や反対の多さは読まず、違いだけを読む。\n\n"
+    out += "\n## 施策どうしの違い (計算で作った回答から)\n\n対称な合理的ベースラインと行動経済学バイアス（損失回避・サンクコスト・不公平感・現在バイアス・デフォルト効果）から計算した違い。\n\n"
            "| 施策 | 並び | 全体より賛成に寄る層 | 全体より反対に寄る層 | 裏で失うもの | 厳しさで動く幅 |\n|---|---|---|---|---|---|\n";
     for (const auto& p : policies) {
         std::string losses;
@@ -91,10 +75,56 @@ std::string survey_report(const std::string& topic, const Json& result) {
                cell(leaning_segments(p, false)) + " | " + cell(losses) + " | " + js_number_to_string(swing) + " ポイント |\n";
     }
     out += "\n";
-    if (!json_object(result, "direct").empty()) out += "上の表と順番が食い違うことがある。向きは上の表を、施策どうしの差がどこから来るかはこの表を読む。";
+    if (!json_object(result, "direct").empty()) out += "下の LLM 事前見積もりと順番が食い違うことがある。施策どうしの差とズレの原因はこの表を読む。";
     out += "層は、前提を揺らしても寄る向きが変わらないものだけ。厳しさで動く幅は、裏で失うものと変化への抵抗を 0.5 倍から 1.5 倍にしたときの 賛成 - 反対 の動き。\n";
 
-    out += "\n## 集団比\n\nこの節は計算で作った回答から出している。計算は反対に寄る癖があるので、使う人は少なめに出ているおそれがある。施策どうしの違いとして読む。\n\n「周りの何割が使っていれば使うか」で分けた。教科書の比率 (2.5 / 13.5 / 34 / 34 / 16%) は当てはめていない。隔たりは使う人の中の比率と教科書の違い (0% = 同じ)。\n\n| 施策 |";
+    // v2.2: 行動経済学バイアスによるズレの分解（新 JSON に behavioralGap があるときだけ表示）
+    if (!policies.empty() && policies[0].contains("behavioralGap")) {
+        out += "\n## 非合理バイアスによるズレ (合理的評価 vs 行動経済学込み)\n\n"
+               "施策そのものの対称評価から、人間の非合理バイアスによってどれだけ賛否がズレるかと主な要因（効用寄与の加重平均）。\n\n"
+               "| 施策 | 非合理ズレ (行動 − 合理) | 短期 vs 長期差 | 主なバイアス要因 |\n|---|---|---|---|\n";
+        for (const auto& p : policies) {
+            const double gap_mid = json_number(json_object(p, "behavioralGap"), "mid");
+            const double lt_mid = json_number(json_object(p, "longTermNet"), "mid");
+            const double beh_mid = json_number(json_object(p, "support"), "mid") - json_number(json_object(p, "against"), "mid");
+            const double lt_diff = lt_mid - beh_mid;
+            const auto& bd = json_object(p, "biasBreakdown");
+            struct Factor {
+                const char* key;
+                const char* label;
+            };
+            constexpr Factor kFactors[] = {
+                {"lossAversion", "損失回避"},   {"sunkCost", "サンクコスト"},      {"inequity", "不公平回避"},
+                {"presentBias", "現在バイアス"}, {"defaultEffect", "デフォルト効果"}, {"probabilitySalience", "確率加重"},
+            };
+            std::string drivers;
+            for (const auto& f : kFactors) {
+                const double v = json_number(bd, f.key);
+                if (std::abs(v) < 0.03) continue;
+                drivers += (drivers.empty() ? "" : "、") + std::string(f.label) + " (" + (v > 0 ? "+" : "") +
+                           js_number_to_string(std::round(v * 100) / 100.0) + ")";
+            }
+            if (drivers.empty()) drivers = "目立った非合理ズレなし";
+            out += "| " + cell(json_string(p, "label")) + " | " + points(gap_mid) + " | " + points(lt_diff) + " | " + cell(drivers) + " |\n";
+        }
+    }
+
+    out += "\n## 施策への賛否\n\n";
+    if (const auto& direct = json_object(result, "direct"); !direct.empty()) {
+        out += "LLM に構造化設問カード（仕様・初期値方式・懸念・層構成）を見せて見積もらせた向きと幅。実在の遊び手に聞いたものではない。\n\n"
+               "| 施策 | 向き | 幅 (実際にありうる範囲) |\n|---|---|---|\n";
+        std::map<std::string, std::string> labels;
+        for (const auto& p : policies) labels[json_string(p, "id")] = json_string(p, "label");
+        for (const auto& p : json_array(direct, "policies"))
+            out += "| " + cell(labels[json_string(p, "id")]) + " | " + json_string(p, "leanLabel") + " | " + json_string(p, "rangeLabel") + " |\n";
+        out += "\n割合の数字は 1 件ずつでは外れやすいため出さず、向きと幅の言葉で示す。\n";
+    } else if (result.contains("direct")) {
+        out += "**賛否の向きは出せていない。** 直接の見積もりが取れなかった (理由は「限界」)。計算の賛成率では代えない。\n";
+    } else {
+        out += "この調査は向きの見積もりより前のもの。分析をやり直すと出る。提案の文章には、前の版の賛成率が入っていることがある。\n";
+    }
+
+    out += "\n## 集団比\n\nこの節は計算で作った回答から出している。施策どうしの違いとして読む。\n\n「周りの何割が使っていれば使うか」で分けた。教科書の比率 (2.5 / 13.5 / 34 / 34 / 16%) は当てはめていない。隔たりは使う人の中の比率と教科書の違い (0% = 同じ)。\n\n| 施策 |";
     std::string rule = "|---|";
     if (!policies.empty())
         for (const auto& g : json_array(policies[0], "groups")) {
@@ -264,11 +294,15 @@ std::string survey_report(const std::string& topic, const Json& result) {
                    " 回（未収束の回は 0 で埋めず除外）。\n";
         }
     }
+    if (const auto& llm_info = json_object(result, "llm"); !llm_info.empty()) {
+        if (const auto model = json_string(llm_info, "model"); !model.empty()) {
+            out += "- 見積もりと文章生成に使用したモデル: `" + model + "`。\n";
+        }
+    }
     if (const auto& direct = json_object(result, "direct"); !direct.empty()) {
-        out += "- 賛成寄り・反対寄りと言えたのは、日本語の投票・調査 86 件のうち 55 件。そのうち実際の差が 10 ポイントを超えた 47 件では、9 件 (19%) が逆だった。\n";
         if (const auto rho = json_opt_number(direct, "rankCorrelation"); rho && *rho < 0.3) {
             out += "- **警告:** 直接の答えと計算の並びが合わない (Spearman ρ = " + js_number_to_string(std::round(*rho * 100) / 100.0) +
-                   ")。経験則表や副作用の前提を見直すこと。\n";
+                   ")。経験則表・行動トリガー・副作用の前提と、直接見積もりの設問条件の双方を見直すこと。\n";
         }
     }
     if (const auto& who = json_object(result, "personas"); !who.empty()) {

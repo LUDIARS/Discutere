@@ -99,6 +99,38 @@ public:
             else exp_personas_.push_back(i);
         }
         composite_personas_ = !script_personas_.empty() && !exp_personas_.empty();
+
+        // Fehr-Schmidt 不公平回避のため、各施策 × セグメントの平均合理的効用を事前計算しておく。
+        policy_rat_max_.assign(plan_.policies.size(), 0.0);
+        policy_rat_min_.assign(plan_.policies.size(), 0.0);
+        for (std::size_t p = 0; p < plan_.policies.size(); ++p) {
+            const auto& pol = plan_.policies[p];
+            double change = 0.0;
+            for (std::size_t a = 0; a < plan_.axes.size(); ++a) change += std::abs(pol.levels[a] - plan_.axes[a].statusQuo);
+            const double blend = 1.0 / (model_.neutralWeight + change);
+            const double se_blend = model_.symmetricSideEffects ? std::max(blend, 0.30) : 1.0;
+            const double spared = 1.0 - pol.optional;
+            double hi = -1e9, lo = 1e9;
+            for (std::size_t s = 0; s < plan_.segments.size(); ++s) {
+                const auto& seg = plan_.segments[s];
+                const double intensity = std::max(0.2, 1.0 + trait_effect(seg.profile, &RespondentAxis::onIntensity));
+                double u = 0.0;
+                for (std::size_t a = 0; a < plan_.axes.size(); ++a) {
+                    const double pref = (plan_.rules[s][a].pull + plan_.axes[a].goalEffect * seg.profile[GOAL_AXIS]) * intensity;
+                    u += blend * pref * (pol.levels[a] - plan_.axes[a].statusQuo);
+                }
+                if (u < 0.0) u *= spared;
+                for (const auto& ef : pol.sideEffects) {
+                    if (!ef.segmentId.empty() && ef.segmentId != seg.id) continue;
+                    const double scope_scale = ef.scope == "personal" ? spared : 1.0;
+                    u -= se_blend * model_.sideEffectScale * ef.strength * scope_scale;
+                }
+                hi = std::max(hi, u);
+                lo = std::min(lo, u);
+            }
+            policy_rat_max_[p] = hi > -1e8 ? hi : 0.0;
+            policy_rat_min_[p] = lo < 1e8 ? lo : 0.0;
+        }
     }
 
     /** voice_rng を分けるのは、感想を抜いた計算でもほかの引きを同じにするため (何が答えを変えたかを人ごとに比べる)。 */
@@ -189,6 +221,15 @@ public:
     }
 
 private:
+    static std::string effective_default_mode(const Policy& p) {
+        if (p.behavioral.defaultMode == "mandatory" || p.behavioral.defaultMode == "opt_in" ||
+            p.behavioral.defaultMode == "opt_out")
+            return p.behavioral.defaultMode;
+        return "auto";
+    }
+
+    static double cpt_power(double x, double alpha) { return x > 0.0 ? std::pow(x, alpha) : 0.0; }
+
     Answer answer(const Respondent& r, std::vector<double> levels, std::optional<std::size_t> policy, SurveyRng& rng) const {
         Answer out;
         out.policy = policy;
@@ -196,38 +237,165 @@ private:
         for (std::size_t a = 0; a < plan_.axes.size(); ++a) change += std::abs(levels[a] - plan_.axes[a].statusQuo);
         // 動いた軸の望ましさは足さずに平均する。足すと、軸を多く動かす案ほど全員が両極端の答えになる。
         const double blend = 1.0 / (model_.neutralWeight + change);
-        double utility = 0;
+        const double avg_change = change / static_cast<double>(plan_.axes.size());
+        const double se_blend = model_.symmetricSideEffects ? std::max(blend, 0.30) : 1.0;
+
         std::vector<Reason> parts;
-        const auto consider = [&](ReasonKind kind, std::size_t index, double amount) {
-            utility += amount;
-            parts.push_back({kind, index, amount});
-        };
+        double axis_gain = 0.0, axis_loss = 0.0;
         for (std::size_t a = 0; a < plan_.axes.size(); ++a) {
-            consider(ReasonKind::axis, a, blend * r.preference[a] * (levels[a] - plan_.axes[a].statusQuo));
+            const double g = blend * r.preference[a] * (levels[a] - plan_.axes[a].statusQuo);
+            parts.push_back({ReasonKind::axis, a, g});
+            if (g >= 0.0) axis_gain += g;
+            else axis_loss += -g;
         }
-        change /= static_cast<double>(plan_.axes.size());
-        const double resist = std::max(0.0, 1.0 + trait_effect(r.traits, &RespondentAxis::onChange));
-        consider(ReasonKind::change, 0, -model_.changeCost * resist * change);
-        // 自分で使ったときの良し悪し。選べる施策なら、合わない人は使わずに済むので、賛否では不満がその分だけ軽くなる。
-        const double own = utility;
-        const double spared = policy ? (1.0 - plan_.policies[*policy].optional) : 1.0;
-        if (policy && own < 0) {
-            for (auto& part : parts) part.amount *= spared;
-            utility *= spared;
-        }
-        const double spared_amount = utility - own;
+        const double axis_net = axis_gain - axis_loss;
+
+        // 1. 対称な合理的ベースライン (U_rat)
+        const double change_trait = trait_effect(r.traits, &RespondentAxis::onChange);
+        const double resist = std::max(0.0, 1.0 + change_trait);
+        // symmetricSideEffects=true では客観切替コストと主観的現状維持バイアスを分離し、
+        // behavioralModel=false の単独実行と behavioralModel=true 内の rationalUtility を厳密一致させる。
+        const double obj_change_cost =
+            model_.symmetricSideEffects ? -0.35 * model_.changeCost * avg_change : -model_.changeCost * resist * avg_change;
+        const double subj_change_cost =
+            model_.behavioralModel ? -0.45 * model_.changeCost * std::max(0.0, change_trait) * avg_change : 0.0;
+        parts.push_back({ReasonKind::change, 0, obj_change_cost + subj_change_cost});
+
+        const double rat_own = axis_net + obj_change_cost;
+        const double opt = policy ? plan_.policies[*policy].optional : 0.0;
+        const double rat_spared = 1.0 - opt;
+        double rat_util = rat_own < 0.0 ? rat_own * rat_spared : rat_own;
+
+        double side_effect_rat_sum = 0.0;
         if (policy) {
             const auto& effects = plan_.policies[*policy].sideEffects;
             for (std::size_t e = 0; e < effects.size(); ++e) {
                 if (!effects[e].segmentId.empty() && effects[e].segmentId != plan_.segments[r.segment].id) continue;
-                // personal 副作用は使わなければ回避できるため optional で軽減。external は使わなくても全体へ波及する。
-                const double scope_scale = effects[e].scope == "personal" ? spared : 1.0;
-                consider(ReasonKind::side_effect, e, -model_.sideEffectScale * effects[e].strength * scope_scale);
+                const double scope_scale = effects[e].scope == "personal" ? rat_spared : 1.0;
+                const double se_amt = -se_blend * model_.sideEffectScale * effects[e].strength * scope_scale;
+                side_effect_rat_sum += -se_amt;
+                rat_util += se_amt;
+                parts.push_back({ReasonKind::side_effect, e, se_amt});
             }
         }
-        utility += rng.normal(0, model_.responseNoise);
-        out.utility = utility;
-        out.likert = to_likert(utility);
+
+        // 2. 行動経済学バイアス差分 (U_beh - U_rat)
+        double utility = rat_util;
+        double used_utility = rat_own - side_effect_rat_sum;
+        double hurdle_default_shift = 0.0;
+
+        if (model_.behavioralModel) {
+            const double alpha = std::clamp(model_.cptAlpha, 0.5, 1.0);
+            const double attach = r.traits[ATTACHMENT_AXIS];
+            const double involve = r.traits[INVOLVEMENT_AXIS];
+            const double social_t = r.traits[SOCIAL_AXIS];
+            const double goal_t = r.traits[GOAL_AXIS];
+            const double novelty_t = r.traits[NOVELTY_AXIS];
+
+            // (a) CPT 価値関数・損失回避 (Tversky & Kahneman 1992; Brown et al. 2024 JEL λ ≈ 1.85)
+            const double lambda_r =
+                std::clamp(1.0 + (model_.lossAversion - 1.0) * (1.0 + 0.45 * attach + 0.20 * involve), 1.0, 3.2);
+            const double cpt_axis =
+                axis_net >= 0.0 ? cpt_power(axis_net, alpha) : -lambda_r * cpt_power(-axis_net, alpha);
+            // Thaler (1985) 心的会計: 利得と損失が混在する施策では取り上げられる側の痛みがわずかに分離残存する。
+            const double mixed_loss_sting = policy ? -0.15 * (lambda_r - 1.0) * std::min(axis_gain, axis_loss) : 0.0;
+            const double se_loss_extra = -0.35 * (lambda_r - 1.0) * side_effect_rat_sum;
+
+            double beh_own = cpt_axis + mixed_loss_sting + obj_change_cost + subj_change_cost;
+
+            // (e) デフォルト効果・心理的リアクタンス (Johnson & Goldstein 2003)
+            // 明示的に opt_in / opt_out が指定されたときだけ初期値の摩擦・リアクタンスを適用する (auto は中立)。
+            const std::string mode = policy ? effective_default_mode(plan_.policies[*policy]) : std::string("auto");
+            double eff_spared = rat_spared;
+            double default_reactance = 0.0;
+            if (policy) {
+                if (mode == "opt_out") {
+                    eff_spared = 1.0 - 0.55 * opt;
+                    if (beh_own < 0.0) default_reactance = -0.5 * model_.defaultFriction * std::max(0.0, 0.5 + attach);
+                    hurdle_default_shift = -model_.defaultFriction;
+                } else if (mode == "opt_in") {
+                    eff_spared = rat_spared;
+                    hurdle_default_shift = model_.defaultFriction * std::max(0.2, 1.0 - 0.3 * novelty_t);
+                }
+            }
+            const double beh_own_after_opt = beh_own < 0.0 ? beh_own * eff_spared : beh_own;
+            const double opt_diff_from_rat_mode =
+                beh_own < 0.0 ? beh_own * (eff_spared - rat_spared) : 0.0;
+            out.bias.defaultEffect = opt_diff_from_rat_mode + default_reactance;
+            if (std::abs(default_reactance) > 1e-9) parts.push_back({ReasonKind::default_reactance, 0, default_reactance});
+
+            // 損失回避分の純差分 (default 変更による opt 差分を除いたもの)
+            const double beh_own_at_rat_opt = beh_own < 0.0 ? beh_own * rat_spared : beh_own;
+            const double rat_own_at_rat_opt = rat_own < 0.0 ? rat_own * rat_spared : rat_own;
+            out.bias.lossAversion = (beh_own_at_rat_opt - rat_own_at_rat_opt) + se_loss_extra;
+
+            // 軸理由・副作用理由を行動経済学適用後の実効大きさにスケール整合させる
+            if (policy && beh_own < 0.0) {
+                for (auto& part : parts)
+                    if (part.kind == ReasonKind::axis || part.kind == ReasonKind::change) part.amount *= eff_spared;
+            }
+            if (policy && se_loss_extra < 0.0 && side_effect_rat_sum > 0.0) {
+                const double se_mul = (side_effect_rat_sum - se_loss_extra) / side_effect_rat_sum;
+                for (auto& part : parts)
+                    if (part.kind == ReasonKind::side_effect) part.amount *= se_mul;
+            }
+
+            if (policy) {
+                const auto& bp = plan_.policies[*policy].behavioral;
+                // (b) サンクコスト・保有効果 (Arkes & Blumer 1985; Kahneman et al. 1990)
+                if (bp.sunkCostThreat > 0.0) {
+                    const double invest = std::clamp(0.5 + 0.35 * attach + 0.35 * involve, 0.0, 1.2);
+                    out.bias.sunkCost = -model_.sunkCostWeight * bp.sunkCostThreat * invest;
+                    parts.push_back({ReasonKind::sunk_cost, 0, out.bias.sunkCost});
+                }
+                // (c) Fehr-Schmidt 不公平回避 (Fehr & Schmidt 1999: 不利 α >> 有利 β = 0.25 α)
+                if (bp.inequityTrigger > 0.0) {
+                    const double alpha_i = model_.inequityAlpha * std::clamp(1.0 + 0.4 * social_t + 0.3 * goal_t, 0.2, 2.0);
+                    const double beta_i = 0.25 * alpha_i;
+                    const double disadv = std::max(0.0, policy_rat_max_[*policy] - rat_util);
+                    const double adv = std::max(0.0, rat_util - policy_rat_min_[*policy]);
+                    out.bias.inequity = bp.inequityTrigger * (-alpha_i * disadv - beta_i * adv);
+                    parts.push_back({ReasonKind::inequity, 0, out.bias.inequity});
+                }
+                // (d) 現在バイアス (Laibson 1997 β-δ 割引)
+                if (bp.delayedBenefit > 0.0 || bp.delayedCost > 0.0) {
+                    const double beta_r = std::clamp(model_.presentBiasBeta + 0.15 * goal_t - 0.15 * novelty_t, 0.35, 1.0);
+                    const double gain_mag = std::max(0.0, cpt_axis);
+                    const double loss_mag = std::max(0.0, -cpt_axis) + side_effect_rat_sum - se_loss_extra;
+                    out.bias.presentBias = -(1.0 - beta_r) * bp.delayedBenefit * gain_mag +
+                                           (1.0 - beta_r) * bp.delayedCost * loss_mag;
+                }
+                // (f) 確率加重・確実性効果 (Tversky & Kahneman 1992)
+                if (std::abs(bp.probabilitySalience) > 1e-9) {
+                    const double s = bp.probabilitySalience;
+                    out.bias.probabilitySalience =
+                        s >= 0.0 ? model_.probabilitySalienceWeight * s * std::max(0.4, 1.0 + 0.3 * novelty_t)
+                                 : model_.probabilitySalienceWeight * s * lambda_r;
+                }
+            }
+
+            utility = rat_util + out.bias.total();
+            // 使うかどうか (Granovetter 閾値) は、optional で不満回避する前の実効効用から判定する。
+            used_utility = beh_own - side_effect_rat_sum + se_loss_extra + out.bias.sunkCost + out.bias.inequity +
+                           out.bias.presentBias + out.bias.probabilitySalience;
+            (void)beh_own_after_opt;
+        } else {
+            if (policy && rat_own < 0.0) {
+                for (auto& part : parts)
+                    if (part.kind == ReasonKind::axis || part.kind == ReasonKind::change) part.amount *= rat_spared;
+            }
+            utility = rat_util;
+            used_utility = rat_own - side_effect_rat_sum;
+        }
+
+        const double noise = rng.normal(0, model_.responseNoise);
+        out.rationalUtility = rat_util + noise;
+        out.rationalLikert = to_likert(out.rationalUtility);
+        out.utility = utility + noise;
+        out.likert = to_likert(out.utility);
+        out.longTermUtility = (utility - out.bias.presentBias) + noise;
+        out.longTermLikert = to_likert(out.longTermUtility);
+
         // 理由は、答えと同じ向きに効いたものから選ぶ。無ければ (答えの揺れだけで決まった人) 理由なし = amount 0。
         const int side = out.likert >= 4 ? 1 : out.likert <= 2 ? -1 : 0;
         for (const auto& part : parts)
@@ -235,9 +403,10 @@ private:
         out.levels = std::move(levels);
 
         // 周りの割合 r がこれ以上なら 効用 - 壁 + 影響 * r >= 0 になる (Granovetter の閾値)。
-        const double hurdle = std::max(0.0, model_.hurdle * (1.0 + trait_effect(r.traits, &RespondentAxis::onHurdle)));
+        const double hurdle =
+            std::max(0.0, model_.hurdle * (1.0 + trait_effect(r.traits, &RespondentAxis::onHurdle)) + hurdle_default_shift);
         const double social = std::max(0.0, model_.social * (1.0 + trait_effect(r.traits, &RespondentAxis::onSocial)));
-        const double lack = hurdle - (utility - spared_amount);
+        const double lack = hurdle - (used_utility + noise);
         if (lack <= 0) {
             out.threshold = 0.0;
         } else if (social > 0 && lack <= social) {
@@ -258,6 +427,8 @@ private:
     std::vector<std::size_t> script_personas_;
     std::vector<std::size_t> exp_personas_;
     bool composite_personas_ = false;
+    std::vector<double> policy_rat_max_;
+    std::vector<double> policy_rat_min_;
 };
 
 } // namespace
@@ -290,6 +461,14 @@ std::string plan_problem(const Plan& plan) {
     if (total <= 0) return "セグメントの割合の合計が 0 です";
     for (const auto& policy : plan.policies) {
         if (!in_range(policy.optional, 0, 1)) return "施策の選べる度合いが範囲外です: " + policy.id;
+        const auto& bp = policy.behavioral;
+        if (!bp.defaultMode.empty() && bp.defaultMode != "auto" && bp.defaultMode != "mandatory" &&
+            bp.defaultMode != "opt_in" && bp.defaultMode != "opt_out")
+            return "施策の defaultMode が不正です: " + policy.id;
+        if (!in_range(bp.sunkCostThreat, 0, 1) || !in_range(bp.inequityTrigger, 0, 1) ||
+            !in_range(bp.delayedBenefit, 0, 1) || !in_range(bp.delayedCost, 0, 1) ||
+            !in_range(bp.probabilitySalience, -1, 1))
+            return "施策の行動経済学プロファイルが範囲外です: " + policy.id;
         if (policy.levels.size() != plan.axes.size() ||
             !std::ranges::all_of(policy.levels, [](double v) { return in_range(v, -1, 1); }))
             return "施策の軸の値が不正です: " + policy.id;
@@ -419,6 +598,11 @@ Perturbed perturb(const Plan& plan, const ModelParams& model, double width, Surv
             policy.optional = 1.0 / (1.0 + std::exp(-logit));
         }
         for (auto& effect : policy.sideEffects) effect.strength = std::clamp(effect.strength * scale(), 0.0, 2.0);
+        policy.behavioral.sunkCostThreat = std::clamp(policy.behavioral.sunkCostThreat * scale(), 0.0, 1.0);
+        policy.behavioral.inequityTrigger = std::clamp(policy.behavioral.inequityTrigger * scale(), 0.0, 1.0);
+        policy.behavioral.delayedBenefit = std::clamp(policy.behavioral.delayedBenefit * scale(), 0.0, 1.0);
+        policy.behavioral.delayedCost = std::clamp(policy.behavioral.delayedCost * scale(), 0.0, 1.0);
+        policy.behavioral.probabilitySalience = std::clamp(policy.behavioral.probabilitySalience * scale(), -1.0, 1.0);
     }
     out.model.changeCost *= scale();
     out.model.hurdle *= scale();
@@ -431,6 +615,12 @@ Perturbed perturb(const Plan& plan, const ModelParams& model, double width, Surv
     out.model.personaWeight = std::max(0.0, out.model.personaWeight * scale());
     out.model.concernShare = std::clamp(out.model.concernShare * scale(), 0.05, 0.95);
     out.model.impressionWeight = std::max(0.0, out.model.impressionWeight * scale());
+    out.model.lossAversion = std::clamp(1.0 + (out.model.lossAversion - 1.0) * scale(), 1.0, 3.2);
+    out.model.sunkCostWeight = std::max(0.0, out.model.sunkCostWeight * scale());
+    out.model.inequityAlpha = std::max(0.0, out.model.inequityAlpha * scale());
+    out.model.presentBiasBeta = std::clamp(out.model.presentBiasBeta * scale(), 0.35, 1.0);
+    out.model.defaultFriction = std::max(0.0, out.model.defaultFriction * scale());
+    out.model.probabilitySalienceWeight = std::max(0.0, out.model.probabilitySalienceWeight * scale());
     return out;
 }
 

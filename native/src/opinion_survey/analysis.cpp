@@ -28,6 +28,8 @@ int side_of(const Answer& answer) { return answer.likert >= 4 ? 1 : answer.liker
 /** 1 施策の回答の集計 (事後重み対応)。 */
 struct Tally {
     double support = 0, neutral = 0, against = 0, strongAgainst = 0;
+    double rationalNet = 0, longTermNet = 0;
+    BiasBreakdown bias;
     std::vector<std::optional<double>> thresholds;
     std::vector<double> weights;
     double net() const { return support - against; }
@@ -44,12 +46,25 @@ Tally tally(const std::vector<Respondent>& panel, std::size_t policy, const std:
         else if (answer.likert <= 2) t.against += w;
         else t.neutral += w;
         if (answer.likert == 1) t.strongAgainst += w;
+        const int rat_side = answer.rationalLikert >= 4 ? 1 : answer.rationalLikert <= 2 ? -1 : 0;
+        const int lt_side = answer.longTermLikert >= 4 ? 1 : answer.longTermLikert <= 2 ? -1 : 0;
+        t.rationalNet += w * rat_side;
+        t.longTermNet += w * lt_side;
+        t.bias.lossAversion += w * answer.bias.lossAversion;
+        t.bias.sunkCost += w * answer.bias.sunkCost;
+        t.bias.inequity += w * answer.bias.inequity;
+        t.bias.presentBias += w * answer.bias.presentBias;
+        t.bias.defaultEffect += w * answer.bias.defaultEffect;
+        t.bias.probabilitySalience += w * answer.bias.probabilitySalience;
         t.thresholds.push_back(answer.threshold);
         t.weights.push_back(w);
         total_w += w;
     }
     if (total_w > 0) {
-        for (double* v : {&t.support, &t.neutral, &t.against, &t.strongAgainst}) *v /= total_w;
+        for (double* v : {&t.support, &t.neutral, &t.against, &t.strongAgainst, &t.rationalNet, &t.longTermNet,
+                          &t.bias.lossAversion, &t.bias.sunkCost, &t.bias.inequity, &t.bias.presentBias,
+                          &t.bias.defaultEffect, &t.bias.probabilitySalience})
+            *v /= total_w;
     }
     return t;
 }
@@ -101,6 +116,7 @@ std::optional<std::vector<double>> axis_effects(const Plan& plan, const std::vec
 /** 揺らしたやり直しの集計。[施策][回] で持つ。 */
 struct Replicas {
     std::vector<std::vector<double>> support, neutral, against, strongAgainst, net, reach, best;
+    std::vector<std::vector<double>> rationalNet, behavioralGap, longTermNet;
     std::vector<std::array<std::vector<double>, ADOPTER_GROUPS>> groups;
     std::vector<std::array<std::vector<double>, BANDS>> bandNets;
     std::vector<std::vector<DiffusionShape>> shapes;
@@ -119,7 +135,8 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
     const auto policies = plan.policies.size();
     const auto markets = plan.markets.size();
     Replicas out;
-    for (auto* field : {&out.support, &out.neutral, &out.against, &out.strongAgainst, &out.net, &out.reach, &out.best})
+    for (auto* field : {&out.support, &out.neutral, &out.against, &out.strongAgainst, &out.net, &out.reach, &out.best,
+                        &out.rationalNet, &out.behavioralGap, &out.longTermNet})
         field->resize(policies);
     out.groups.resize(policies);
     out.bandNets.resize(policies);
@@ -150,6 +167,9 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
             out.against[p].push_back(t.against);
             out.strongAgainst[p].push_back(t.strongAgainst);
             out.net[p].push_back(t.net());
+            out.rationalNet[p].push_back(t.rationalNet);
+            out.behavioralGap[p].push_back(t.net() - t.rationalNet);
+            out.longTermNet[p].push_back(t.longTermNet);
             out.reach[p].push_back(d.reach);
             out.shapes[p].push_back(d.shape);
             for (std::size_t g = 0; g < ADOPTER_GROUPS; ++g) out.groups[p][g].push_back(d.groups[g]);
@@ -290,6 +310,11 @@ std::vector<Ablation> ablate(const Plan& plan, const Population& population, con
     ModelParams no_side = options.model;
     no_side.sideEffectScale = 0;
     measure("side_effects", "副作用の見積もり", plan, population, no_side);
+    if (options.model.behavioralModel) {
+        ModelParams rational_only = options.model;
+        rational_only.behavioralModel = false;
+        measure("behavioral_bias", "行動経済学バイアス (非合理なズレ)", plan, population, rational_only);
+    }
     return out;
 }
 
@@ -443,6 +468,9 @@ SurveyResult analyze_survey(const SurveyInput& input) {
         r.neutral = interval(replicas.neutral[p]);
         r.against = interval(replicas.against[p]);
         r.strongAgainst = interval(replicas.strongAgainst[p]);
+        r.rationalNet = interval(replicas.rationalNet[p]);
+        r.behavioralGap = interval(replicas.behavioralGap[p]);
+        r.longTermNet = interval(replicas.longTermNet[p]);
         r.signShare = sign_share(replicas.net[p]);
         r.bestShare = mean(replicas.best[p]);
         double loud_w = 0, loud_against_w = 0;
@@ -471,6 +499,7 @@ SurveyResult analyze_survey(const SurveyInput& input) {
         r.strictNet = tally(strict_panel, p).net();
         r.optimisticNet = tally(optimistic_panel, p).net();
         const auto base_tally = tally(panel, p);
+        r.biasBreakdown = base_tally.bias;
         r.diffusion = analyze_diffusion(base_tally.thresholds, base_tally.weights);
         for (std::size_t g = 0; g < ADOPTER_GROUPS; ++g) r.groups[g] = interval(replicas.groups[p][g]);
         r.reach = interval(replicas.reach[p]);

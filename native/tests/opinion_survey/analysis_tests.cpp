@@ -412,10 +412,10 @@ TEST_CASE("single-axis split is detected even with 5 axes, 5 segments, and 4 pol
     for (int a = 0; a < 5; ++a)
         plan.axes.push_back({"x" + std::to_string(a), "軸" + std::to_string(a), "低", "高", 0.0, "", {}, 0.0});
     plan.policies = {
-        {"p0", "案0", {1.0, 0.0, 0.0, 0.0, 0.0}, {}, 0.0},
-        {"p1", "案1", {-1.0, 0.0, 0.0, 0.0, 0.0}, {}, 0.0},
-        {"p2", "案2", {0.5, 0.5, 0.0, 0.0, 0.0}, {}, 0.0},
-        {"p3", "案3", {0.0, 0.0, 0.5, -0.5, 0.0}, {}, 0.0},
+        {"p0", "案0", {1.0, 0.0, 0.0, 0.0, 0.0}, {}, 0.0, {}},
+        {"p1", "案1", {-1.0, 0.0, 0.0, 0.0, 0.0}, {}, 0.0, {}},
+        {"p2", "案2", {0.5, 0.5, 0.0, 0.0, 0.0}, {}, 0.0, {}},
+        {"p3", "案3", {0.0, 0.0, 0.5, -0.5, 0.0}, {}, 0.0, {}},
     };
     // 5 層: 2 層が軸 0 = +1.4、3 層が軸 0 = -1.4、残り 4 軸は 0 (spread = 0.6)。
     for (int s = 0; s < 5; ++s) {
@@ -444,7 +444,7 @@ TEST_CASE("three distinct factions are preserved across 4 and 8 axes without col
         l1[1] = 1.0;
         l2[0] = -1.0;
         l2[1] = -1.0;
-        plan.policies = {{"p0", "案0", l0, {}, 0.0}, {"p1", "案1", l1, {}, 0.0}, {"p2", "案2", l2, {}, 0.0}};
+        plan.policies = {{"p0", "案0", l0, {}, 0.0, {}}, {"p1", "案1", l1, {}, 0.0, {}}, {"p2", "案2", l2, {}, 0.0, {}}};
         const std::vector<std::pair<double, double>> centers{{1.8, 0.0}, {-0.9, 1.6}, {-0.9, -1.6}};
         for (int s = 0; s < 3; ++s) {
             plan.segments.push_back({"s" + std::to_string(s), "層" + std::to_string(s), 1.0 / 3.0, flat_profile()});
@@ -475,6 +475,68 @@ TEST_CASE("null interaction scenarios rarely report significant interactions") {
         if (any_sig) ++false_positive_runs;
     }
     CHECK(false_positive_runs <= 3);  // 40 通り中 5% 水準以内 (旧実装は 29/40 だった)
+}
+
+TEST_CASE("v2.2 behavioral economics: loss aversion hurts losers without penalizing pure winners") {
+    // 全員が望む純粋改善では非合理ズレが小さく、賛否が真っ二つに割れる案では損失回避により負方向へズレる。
+    const auto pure_win = analyze(known_plan({{1.4, 0.0}, {1.4, 0.0}}), 101);
+    const auto split_plan = analyze(known_plan({{1.4, 0.0}, {-1.4, 0.0}}), 101);
+    CHECK(pure_win.policies[0].support.mid > pure_win.policies[0].against.mid + 0.35);
+    CHECK(std::abs(pure_win.policies[0].behavioralGap.mid) < 0.12);
+    CHECK(split_plan.policies[0].behavioralGap.mid < -0.05);
+    CHECK(split_plan.policies[0].biasBreakdown.lossAversion < -0.05);
+}
+
+TEST_CASE("v2.2 behavioral economics: sunk cost, inequity, present bias, and opt-in vs opt-out defaults") {
+    // 1. サンクコスト: 古参層 (attachment +0.8, involvement +0.8) が新規層 (-0.6, -0.6) より強く反発する。
+    auto sunk_plan = known_plan({{0.4, 0.0}, {0.4, 0.0}});
+    sunk_plan.segments[0].profile = {0.0, 0.0, 0.8, 0.8, 0.5, 0.0};
+    sunk_plan.segments[1].profile = {0.2, 0.0, -0.6, -0.6, -0.3, 0.0};
+    sunk_plan.policies[0].behavioral.sunkCostThreat = 0.9;
+    const auto sunk_r = analyze(sunk_plan, 102);
+    CHECK(sunk_r.policies[0].biasBreakdown.sunkCost < -0.15);
+    CHECK(sunk_r.policies[0].netBySegment[0].mid < sunk_r.policies[0].netBySegment[1].mid - 0.15);
+
+    // 2. Fehr-Schmidt 不公平回避: 新規だけが大きく得をして既存層は変化ゼロの施策で既存層が反発する。
+    auto eq_plan = known_plan({{0.0, 0.0}, {1.8, 0.0}});
+    eq_plan.segments[0].profile = {0.0, 0.7, 0.5, 0.6, 0.6, 0.0};
+    eq_plan.policies[0].behavioral.inequityTrigger = 0.9;
+    const auto eq_r = analyze(eq_plan, 103);
+    CHECK(eq_r.policies[0].biasBreakdown.inequity < -0.10);
+    CHECK(eq_r.policies[0].netBySegment[0].mid < -0.10);
+
+    // 3. 現在バイアス: 便益が遅延する施策では長期定着 (longTermNet) > 短期表明 (net)。
+    auto pb_plan = known_plan({{1.4, 0.0}, {1.4, 0.0}});
+    pb_plan.policies[0].behavioral.delayedBenefit = 0.9;
+    const auto pb_r = analyze(pb_plan, 104);
+    CHECK(pb_r.policies[0].biasBreakdown.presentBias < -0.05);
+    CHECK(pb_r.policies[0].longTermNet.mid > (pb_r.policies[0].support.mid - pb_r.policies[0].against.mid) + 0.05);
+
+    // 4. デフォルト効果 (Johnson & Goldstein 2003): 同じ任意施策でも opt-out は opt-in より普及率が高く、高愛着層の反対も増える。
+    auto def_plan = known_plan({{1.0, 0.0}, {-1.0, 0.0}});
+    def_plan.segments[1].profile = {-0.2, 0.2, 0.8, 0.5, 0.4, 0.0};
+    def_plan.policies[0].optional = 1.0;
+    def_plan.policies[0].behavioral.defaultMode = "opt_in";
+    const auto opt_in_r = analyze(def_plan, 105);
+    def_plan.policies[0].behavioral.defaultMode = "opt_out";
+    const auto opt_out_r = analyze(def_plan, 105);
+    CHECK(opt_out_r.policies[0].reach.mid > opt_in_r.policies[0].reach.mid + 0.15);
+    CHECK(opt_out_r.policies[0].against.mid > opt_in_r.policies[0].against.mid + 0.05);
+}
+
+TEST_CASE("v2.2 symmetric side effects eliminate legacy against-bias on popular policies") {
+    auto plan = known_plan({{1.1, 0.9}, {0.9, 0.8}});
+    plan.policies[0].levels = {1.0, 1.0};
+    plan.policies[0].sideEffects = {{"軽微な懸念", "", 0.6, "external"}};
+    const auto legacy = analyze(plan, 106, [](SurveyInput& in) {
+        in.options.model.symmetricSideEffects = false;
+        in.options.model.behavioralModel = false;
+    });
+    const auto v22 = analyze(plan, 106);
+    const double legacy_net = legacy.policies[0].support.mid - legacy.policies[0].against.mid;
+    const double v22_net = v22.policies[0].support.mid - v22.policies[0].against.mid;
+    CHECK(v22_net > legacy_net + 0.20);
+    CHECK(v22_net > 0.25);
 }
 
 DI_TEST_MAIN()
