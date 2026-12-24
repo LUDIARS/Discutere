@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "check.hpp"
+#include "opinion_survey/calibration.hpp"
 #include "opinion_survey/fake_llm.hpp"
 #include "opinion_survey/plan_json.hpp"
 #include "opinion_survey/routes.hpp"
@@ -51,9 +52,9 @@ Json many_voices() {
     return out;
 }
 
-/** 「施策への賛否」に % も pt も無く、型の名前がどこにも無いか。 */
+/** 「施策どうしの違い」「施策への賛否」「出そうな反応」に % も pt も無く、型の名前がどこにも無いか。 */
 bool no_computed_level(const std::string& report, const Json& result) {
-    const auto from = report.find("## 施策への賛否"), to = report.find("## 集団比");
+    const auto from = report.find("## 施策どうしの違い"), to = report.find("## 集団比");
     if (from == std::string::npos || to == std::string::npos) return false;
     const auto part = report.substr(from, to - from);
     for (const auto& p : result["policies"])
@@ -82,10 +83,14 @@ TEST_CASE("plan, edit, analyze, export") {
     CHECK_EQ(result["materialVoices"].get<int>() + result["holdoutVoices"].get<int>(), 60);
     CHECK_EQ(result["directions"][0]["check"]["status"].get<std::string>(), std::string("match"));
     CHECK_EQ(result["writing"]["proposals"].size(), 1u);
-    CHECK_EQ(result["llm"]["model"].get<std::string>(), std::string("default"));
-    CHECK(result["policies"][0].contains("behavioralGap"));
-    CHECK(result["policies"][0].contains("biasBreakdown"));
-    CHECK_EQ(app.llm->stages.size(), 6u);  // 設計・経験則・印 2・割れ方・文章
+    // モデルを指定していなければ、そう書く。行動の層は既定で切ってあり、ズレの欄も節も出さない。
+    CHECK_EQ(result["llm"]["model"].get<std::string>(), std::string(""));
+    CHECK(!result["model"]["behavioralModel"].get<bool>());
+    CHECK(result["model"]["symmetricSideEffects"].get<bool>());
+    CHECK(!result["policies"][0].contains("behavioralGap"));
+    CHECK(!result["policies"][0].contains("biasBreakdown"));
+    CHECK_EQ(app.llm->stages.size(), 7u);  // 設計・経験則・印 2・割れ方・文章・反応
+    CHECK_EQ(app.llm->stages.back(), std::string("reactions"));  // 反応は最後に聞く
 
     const auto csv = app.call("GET", "/api/survey/" + id + "/matrix");
     CHECK_EQ(csv.status, 200);
@@ -94,8 +99,9 @@ TEST_CASE("plan, edit, analyze, export") {
     const auto report = app.call("GET", "/api/survey/" + id + "/report");
     CHECK(str::contains(report.body, "天井を半分にする"));
     CHECK(str::contains(report.body, "実在の遊び手ではない"));
-    CHECK(str::contains(report.body, "## 非合理バイアスによるズレ"));
-    CHECK(str::contains(report.body, "見積もりと文章生成に使用したモデル: `default`"));
+    CHECK(!str::contains(report.body, "## 行動の層によるズレ"));
+    CHECK(str::contains(report.body, "見積もりと文章のモデルは指定していない"));
+    CHECK(str::contains(report.body, "使う人は少なめに出ているおそれ"));
     CHECK(!str::contains(report.body, "86 件のうち 55 件"));
     CHECK(!str::contains(report.body, "axis:depth"));
     CHECK(!str::contains(report.body, "person:goal"));
@@ -109,7 +115,29 @@ TEST_CASE("plan, edit, analyze, export") {
     CHECK(str::contains(report.body, "| 引き継ぎを足す | 賛成寄り | 反対寄り〜賛成寄り (逆もありうる) |"));
     CHECK(str::contains(report.body, "先に引いた人の投資が目減りする"));
     CHECK(no_computed_level(report.body, result));
-    CHECK(str::contains(app.llm->calls.back().prompt, "天井を半分にする: 向き (LLM の見積もり) = 賛成寄り"));  // 文章づくりにも直接の答えが渡る
+    const auto call_of = [&](const std::string& stage) {
+        return app.llm->calls[static_cast<std::size_t>(std::ranges::find(app.llm->stages, stage) - app.llm->stages.begin())];
+    };
+    CHECK(str::contains(call_of("writing").prompt, "天井を半分にする: 向き (LLM の見積もり) = 賛成寄り"));  // 文章づくりにも直接の答えが渡る
+    CHECK(str::contains(call_of("writing").prompt, "使う人は少なめに出ているおそれがある"));
+
+    // 出そうな反応: 割合は結果に残すが、報告には言葉だけ。照合用の感想は手本にも渡さない。
+    const auto& reactions = result["reactions"]["policies"];
+    CHECK_EQ(reactions.size(), 3u);
+    CHECK_EQ(reactions[0]["id"].get<std::string>(), std::string("shallow"));
+    CHECK_EQ(reactions[0]["lean"].get<std::string>(), std::string("unclear"));
+    CHECK_EQ(reactions[0]["loudLean"].get<std::string>(), std::string("support"));
+    CHECK(!reactions[0]["conflictsWithDirect"].get<bool>());
+    CHECK(reactions[1]["conflictsWithDirect"].get<bool>());  // 直接は賛成寄り、反応を数えると反対寄り
+    CHECK(str::contains(report.body, "## 出そうな反応 (LLM が自由に書いたもの)"));
+    CHECK(str::contains(report.body, "| へえ、そうなんだ | たまに遊ぶ人 | 告知を流し読み | どちらでもない | 多い | 自分からは言わない | 今までどおり |"));
+    CHECK(str::contains(report.body, "人数で見た向きは「はっきりしない」、自分から言う人だけで見ると「賛成寄り」。自分からは言わない人は半数以上。"));
+    CHECK(str::contains(report.body, "反対と言いながら使う人がいる。賛成と言うが使わない人がいる。"));
+    CHECK_EQ(FakeLlm::count(report.body, "向きが逆"), 1u);
+    const auto samples = call_of("reactions").prompt;
+    CHECK(str::contains(samples, "# 実際の感想"));
+    for (const auto& voice : many_voices())
+        if (is_holdout_voice(voice.get<std::string>())) CHECK(!str::contains(samples, "- " + voice.get<std::string>() + "\n"));
     CHECK_EQ(result["policies"][0]["sideEffects"].size(), 1u);
 
     // 並びは計算の 賛成 - 反対 の高い順で、1 ポイントに丸めて同じなら同順位。
@@ -183,8 +211,26 @@ TEST_CASE("analysis survives when only the text stage fails") {
     const auto report = app.call("GET", "/api/survey/" + id + "/report").body;
     CHECK(str::contains(report, "賛否の向きは出せていない"));
     CHECK(!str::contains(report, "より前のもの"));
-    CHECK(!str::contains(report, "下の LLM 事前見積もりと順番が"));
+    CHECK(!str::contains(report, "「施策への賛否」と順番が"));
     CHECK(no_computed_level(report, result));
+}
+
+TEST_CASE("when the reactions cannot be written the rest still comes out, and the report says so") {
+    App app;
+    app.llm->override_["reactions"] = [](const std::string&) { return std::string("{\"reactions\":[]}"); };
+    const auto id = app.create({{"topic", "a"}, {"autoRun", true}});
+    const auto state = app.get(id);
+    CHECK_EQ(state["status"].get<std::string>(), std::string("done"));
+    const auto& result = state["result"];
+    CHECK(result.contains("reactions") && result["reactions"].is_null());
+    CHECK(!result["direct"].is_null());
+    CHECK(!result["writing"]["proposals"].empty());
+    CHECK_EQ(result["notes"].size(), 1u);
+    CHECK(str::contains(result["notes"][0].get<std::string>(), "出そうな反応は書けていません"));
+    CHECK_EQ(result["llm"]["calls"].get<int>(), 4);  // 割れ方・文章・反応 2 回 (1 回だけ聞き直す)
+    const auto report = app.call("GET", "/api/survey/" + id + "/report").body;
+    CHECK(!str::contains(report, "## 出そうな反応"));
+    CHECK(str::contains(report, "出そうな反応は書けていません"));
 }
 
 TEST_CASE("a result saved before the direct estimate is still readable and asks for a rerun") {
@@ -192,6 +238,7 @@ TEST_CASE("a result saved before the direct estimate is still readable and asks 
     const auto id = app.create({{"topic", "a"}, {"autoRun", true}});
     Json old = app.get(id)["result"];
     old.erase("direct");
+    old.erase("reactions");
     old["crossCheck"] = {{"respondents", 12}, {"sameSide", 0.5}, {"rankCorrelation", 0.1}};
     for (auto& p : old["policies"])
         for (const char* key : {"leanBySegment", "sideEffects", "rank", "rankTo"}) p.erase(key);
@@ -200,6 +247,7 @@ TEST_CASE("a result saved before the direct estimate is still readable and asks 
     old["byMarket"] = Json::array({market});
     const auto report = survey_report("a", old);
     CHECK(str::contains(report, "向きの見積もりより前のもの"));
+    CHECK(!str::contains(report, "出そうな反応"));
     CHECK(str::contains(report, "| やり直すと出る | やり直すと出る | やり直すと出る | やり直すと出る |"));
     CHECK(str::contains(report, "| 日本 | 100% | 400 | やり直すと出る |"));
     CHECK(!str::contains(report, "出せていない"));

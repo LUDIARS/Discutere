@@ -477,10 +477,34 @@ TEST_CASE("null interaction scenarios rarely report significant interactions") {
     CHECK(false_positive_runs <= 3);  // 40 通り中 5% 水準以内 (旧実装は 29/40 だった)
 }
 
+namespace {
+/** 行動の層は既定で切ってある (実際の数字と照合していない実験用)。入れた計算はこの切り替えで作る。 */
+void with_behavior(SurveyInput& in) { in.options.model.behavioralModel = true; }
+} // namespace
+
+TEST_CASE("the behavioral layer is off unless asked for, and then triggers on a policy change nothing") {
+    auto plan = known_plan({{0.6, 0.0}, {0.6, 0.0}});
+    const auto plain = analyze(plan, 100);
+    plan.policies[0].behavioral = {"opt_out", 0.9, 0.9, 0.9, 0.0, -0.9};
+    const auto triggered = analyze(plan, 100);
+    CHECK(!plain.behavioralModel && plain.symmetricSideEffects);
+    CHECK_EQ(triggered.policies[0].support.mid, plain.policies[0].support.mid);
+    CHECK_EQ(triggered.policies[0].against.mid, plain.policies[0].against.mid);
+    CHECK_EQ(triggered.policies[0].reach.mid, plain.policies[0].reach.mid);
+    CHECK_EQ(triggered.policies[0].behavioralGap.mid, 0.0);
+    CHECK_EQ(triggered.policies[0].biasBreakdown.total(), 0.0);
+    CHECK(std::ranges::none_of(triggered.ablations, [](const Ablation& a) { return a.id == "behavioral_bias"; }));
+    // 入れると動き、抜いたときの動きが「決めているもの」に出る。
+    const auto on = analyze(plan, 100, with_behavior);
+    CHECK(on.behavioralModel);
+    CHECK(on.policies[0].behavioralGap.mid < -0.05);
+    CHECK(std::ranges::any_of(on.ablations, [](const Ablation& a) { return a.id == "behavioral_bias"; }));
+}
+
 TEST_CASE("v2.2 behavioral economics: loss aversion hurts losers without penalizing pure winners") {
     // 全員が望む純粋改善では非合理ズレが小さく、賛否が真っ二つに割れる案では損失回避により負方向へズレる。
-    const auto pure_win = analyze(known_plan({{1.4, 0.0}, {1.4, 0.0}}), 101);
-    const auto split_plan = analyze(known_plan({{1.4, 0.0}, {-1.4, 0.0}}), 101);
+    const auto pure_win = analyze(known_plan({{1.4, 0.0}, {1.4, 0.0}}), 101, with_behavior);
+    const auto split_plan = analyze(known_plan({{1.4, 0.0}, {-1.4, 0.0}}), 101, with_behavior);
     CHECK(pure_win.policies[0].support.mid > pure_win.policies[0].against.mid + 0.35);
     CHECK(std::abs(pure_win.policies[0].behavioralGap.mid) < 0.12);
     CHECK(split_plan.policies[0].behavioralGap.mid < -0.05);
@@ -493,7 +517,7 @@ TEST_CASE("v2.2 behavioral economics: sunk cost, inequity, present bias, and opt
     sunk_plan.segments[0].profile = {0.0, 0.0, 0.8, 0.8, 0.5, 0.0};
     sunk_plan.segments[1].profile = {0.2, 0.0, -0.6, -0.6, -0.3, 0.0};
     sunk_plan.policies[0].behavioral.sunkCostThreat = 0.9;
-    const auto sunk_r = analyze(sunk_plan, 102);
+    const auto sunk_r = analyze(sunk_plan, 102, with_behavior);
     CHECK(sunk_r.policies[0].biasBreakdown.sunkCost < -0.15);
     CHECK(sunk_r.policies[0].netBySegment[0].mid < sunk_r.policies[0].netBySegment[1].mid - 0.15);
 
@@ -501,14 +525,14 @@ TEST_CASE("v2.2 behavioral economics: sunk cost, inequity, present bias, and opt
     auto eq_plan = known_plan({{0.0, 0.0}, {1.8, 0.0}});
     eq_plan.segments[0].profile = {0.0, 0.7, 0.5, 0.6, 0.6, 0.0};
     eq_plan.policies[0].behavioral.inequityTrigger = 0.9;
-    const auto eq_r = analyze(eq_plan, 103);
+    const auto eq_r = analyze(eq_plan, 103, with_behavior);
     CHECK(eq_r.policies[0].biasBreakdown.inequity < -0.10);
     CHECK(eq_r.policies[0].netBySegment[0].mid < -0.10);
 
     // 3. 現在バイアス: 便益が遅延する施策では長期定着 (longTermNet) > 短期表明 (net)。
     auto pb_plan = known_plan({{1.4, 0.0}, {1.4, 0.0}});
     pb_plan.policies[0].behavioral.delayedBenefit = 0.9;
-    const auto pb_r = analyze(pb_plan, 104);
+    const auto pb_r = analyze(pb_plan, 104, with_behavior);
     CHECK(pb_r.policies[0].biasBreakdown.presentBias < -0.05);
     CHECK(pb_r.policies[0].longTermNet.mid > (pb_r.policies[0].support.mid - pb_r.policies[0].against.mid) + 0.05);
 
@@ -517,14 +541,15 @@ TEST_CASE("v2.2 behavioral economics: sunk cost, inequity, present bias, and opt
     def_plan.segments[1].profile = {-0.2, 0.2, 0.8, 0.5, 0.4, 0.0};
     def_plan.policies[0].optional = 1.0;
     def_plan.policies[0].behavioral.defaultMode = "opt_in";
-    const auto opt_in_r = analyze(def_plan, 105);
+    const auto opt_in_r = analyze(def_plan, 105, with_behavior);
     def_plan.policies[0].behavioral.defaultMode = "opt_out";
-    const auto opt_out_r = analyze(def_plan, 105);
+    const auto opt_out_r = analyze(def_plan, 105, with_behavior);
     CHECK(opt_out_r.policies[0].reach.mid > opt_in_r.policies[0].reach.mid + 0.15);
     CHECK(opt_out_r.policies[0].against.mid > opt_in_r.policies[0].against.mid + 0.05);
 }
 
-TEST_CASE("v2.2 symmetric side effects eliminate legacy against-bias on popular policies") {
+// 作った案の中での性質。実際の投票・調査で反対寄りが消えたことは、ここでは確かめていない。
+TEST_CASE("symmetric side effects no longer sink a widely wanted change under one mild concern") {
     auto plan = known_plan({{1.1, 0.9}, {0.9, 0.8}});
     plan.policies[0].levels = {1.0, 1.0};
     plan.policies[0].sideEffects = {{"軽微な懸念", "", 0.6, "external"}};

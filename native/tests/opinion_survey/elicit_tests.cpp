@@ -8,7 +8,6 @@
 #include "base/env.hpp"
 #include "base/fsutil.hpp"
 #include "infra/http_server.hpp"
-#include "opinion_survey/cobra.hpp"
 #include "opinion_survey/elicit.hpp"
 #include "opinion_survey/fake_llm.hpp"
 #include "opinion_survey/personas.hpp"
@@ -151,16 +150,11 @@ TEST_CASE("the split is asked for the group, matched by id and read as a lean") 
     CHECK(*agreement({0.1, 0.2, 0.3}) < -0.999);
 
     const auto& call = llm.calls[asked_at];
-    for (const char* wanted :
-         {"天井を下げるか", "天井は 90 回", "ゲームA の遊び手全体", "- shallow: 天井を浅くする", "構造化設問カード", "適用方式:",
-          "先に引いた人の投資が目減りする"})
-        CHECK(str::contains(call.prompt, wanted));
-    // 計算の賛成率や型は渡さない。割合を 0 に寄せる指示も渡さない。
-    for (const char* hidden : {"全体に逆風", "全体に追い風"}) CHECK(!str::contains(call.prompt, hidden));
+    for (const char* wanted : {"天井を下げるか", "天井は 90 回", "ゲームA の遊び手全体", "- shallow: 天井を浅くする"}) CHECK(str::contains(call.prompt, wanted));
+    // 副作用と計算の結果は見せない。割合を 0 に寄せる指示も渡さない。
+    for (const char* hidden : {"先に引いた人の投資が目減りする", "裏で失うもの", "全体に逆風"}) CHECK(!str::contains(call.prompt, hidden));
     CHECK(call.system && !str::contains(*call.system, "0 に近づけ"));
     CHECK(call.privatePrompt);
-    CHECK(direct.structuredCard);
-    CHECK(std::abs(direct.policies[0].shrunkNet() - DIRECT_SHRINKAGE * 0.60) < 1e-9);
 
     CHECK(*spearman({1, 2, 3}, {10, 20, 30}) > 0.999);
     CHECK(*spearman({1, 2, 3}, {3, 2, 1}) < -0.999);
@@ -422,67 +416,91 @@ TEST_CASE("survey prompts are marked so that logs keep only their length") {
     CHECK_EQ(persona_engine::loggable_prompt(usual, "本文"), std::string("本文"));
 }
 
-TEST_CASE("framing contrast measures gain vs loss framing shift and opt-in vs opt-out shift") {
+TEST_CASE("reactions are written freely from the policy alone and summed by head count") {
     FakeLlm llm;
-    auto plan = complete_plan(llm);
-    plan.policies[0].optional = 1.0;
+    const auto plan = complete_plan(llm);
     Elicitor elicitor(llm, std::string("test-model"));
-    const auto fc = elicitor.ask_framing_contrast({"天井を下げるか", "ゲームA", "天井は 90 回", {}, {}}, plan, 0);
-    CHECK_EQ(fc.policyId, std::string("shallow"));
-    CHECK(fc.gainNet > 0.45);
-    CHECK(fc.lossNet < -0.25);
-    CHECK(fc.framingShift < -0.70);
-    CHECK(fc.optInNet.has_value() && fc.optOutNet.has_value() && fc.defaultShift.has_value());
-    CHECK_EQ(elicitor.stats().model, std::string("test-model"));
+    const auto asked_at = llm.calls.size();
+    const auto reactions = elicitor.ask_reactions({"使わない議題", "ゲームA", "天井は 90 回", {}, {}}, plan, {"天井が遠すぎて引く気にならない"});
+    CHECK_EQ(elicitor.stats().calls, 1);
+    CHECK_EQ(elicitor.stats().requestedModel, std::string("test-model"));
+    CHECK_EQ(reactions.size(), 3u);
+
+    // 応答の順番ではなく id で合わせ、人数の多い順に並べる。
+    const auto& shallow = reactions[0];
+    CHECK_EQ(shallow.items.size(), 5u);
+    CHECK_EQ(shallow.items[0].text, std::string("へえ、そうなんだ"));
+    CHECK(std::abs(shallow.items[0].share - 0.45) < 1e-9);
+    // 人数で見るとはっきりしない (+15) が、自分から言う人だけで見ると賛成寄り。
+    CHECK(shallow.summary.lean == Lean::unclear);
+    CHECK(shallow.summary.loudLean && *shallow.summary.loudLean == Lean::support);
+    CHECK(std::abs(shallow.summary.silentShare - 0.60) < 1e-9);
+    CHECK(std::abs(shallow.summary.againstButUse - 0.10) < 1e-9);
+    CHECK(std::abs(shallow.summary.supportButIdle - 0.15) < 1e-9);
+    CHECK(std::abs(shallow.summary.shares[2] - 0.45) < 1e-9);
+    CHECK(reactions[1].summary.lean == Lean::against);
+    CHECK(reactions[2].summary.lean == Lean::against);
+
+    const auto& call = llm.calls[asked_at];
+    for (const char* wanted : {"天井を下げるか", "天井は 90 回", "ゲームA の遊び手全体", "- shallow: 天井を浅くする", "変わるところ: 天井の深さを「浅い」寄りへ",
+                               "選べるか: 全員の遊びが変わる", "天井が遠すぎて引く気にならない"})
+        CHECK(str::contains(call.prompt, wanted));
+    // 副作用・経験則・計算の結果・偏りの型は見せない。
+    for (const char* hidden : {"先に引いた人の投資が目減りする", "負担が増える", "pull", "裏で失うもの", "全体に逆風", "損失回避", "サンクコスト"})
+        CHECK(!str::contains(call.prompt, hidden));
+    CHECK(call.system && !str::contains(*call.system, "0 に近づけ") && !str::contains(*call.system, "調査者"));
+    CHECK(call.privatePrompt);
 }
 
-TEST_CASE("CoBRA closed-loop calibration detects rational bias gap and converges with control directive") {
+TEST_CASE("reactions that cannot be counted are asked again once, then given up") {
     FakeLlm llm;
-    // 素のモデルは過度に合理的 (CBI ~ 0.8)、制御指示を受け取ると人間目標値 (CBI ~ 2.5) に近づく模擬 LLM。
-    llm.override_["cobra"] = [](const std::string& prompt) {
-        const bool calibrated = str::contains(prompt, "CoBRA 数値制御");
-        const auto tasks = default_cobra_tasks();
-        Json arr = Json::array();
-        for (const auto& t : tasks) {
-            // 提示順 A..E を prompt から復元し、各選択肢の重みに応じて回答を返す
-            std::array<double, 5> shares{};
-            const auto sec_pos = prompt.find("## [" + t.id + "]");
-            const auto next_pos = prompt.find("## [", sec_pos + 4);
-            const auto sec = prompt.substr(sec_pos, next_pos == std::string::npos ? std::string::npos : next_pos - sec_pos);
-            constexpr std::array<char, 5> kLetters{'A', 'B', 'C', 'D', 'E'};
-            for (std::size_t k = 0; k < 5; ++k) {
-                const auto needle = std::string("  ") + kLetters[k] + ". ";
-                const auto line_start = sec.find(needle) + needle.size();
-                const auto line_end = sec.find('\n', line_start);
-                const auto opt_text = sec.substr(line_start, line_end - line_start);
-                std::size_t orig = 2;
-                for (std::size_t o = 0; o < 5; ++o)
-                    if (t.options[o] == opt_text) orig = o;
-                // orig=0 が最強バイアス (weight 4)、orig=4 が完全合理 (weight 0)
-                if (!calibrated) {
-                    const std::array<double, 5> rational_dist{5, 10, 15, 30, 40};  // CBI = 1.10
-                    shares[k] = rational_dist[orig];
-                } else {
-                    const std::array<double, 5> human_dist{25, 35, 20, 12, 8};  // CBI = 2.57
-                    shares[k] = human_dist[orig];
-                }
-            }
-            arr.push_back({{"id", t.id}, {"shares", shares}});
-        }
-        return json_stringify(Json{{"cobra", arr}});
+    const auto plan = complete_plan(llm);
+    const auto refused = [&](const std::string& reason, const std::function<void(Json&)>& edit) {
+        int n = 0;
+        llm.override_["reactions"] = [&](const std::string& prompt) {
+            auto json = reactions_json();
+            if (n++ == 0) edit(json["reactions"]);
+            else CHECK(str::contains(prompt, reason));
+            return json_stringify(json);
+        };
+        CHECK_EQ(Elicitor(llm, std::nullopt).ask_reactions({}, plan, {}).size(), 3u);
+        CHECK_EQ(n, 2);
+        llm.override_["reactions"] = [&](const std::string&) {
+            auto json = reactions_json();
+            edit(json["reactions"]);
+            return json_stringify(json);
+        };
+        CHECK_THROWS(Elicitor(llm, std::nullopt).ask_reactions({}, plan, {}));
     };
+    refused("反応の無い施策があります: carryover", [](Json& r) { r.erase(0); });
+    refused("同じ施策の反応が 2 つあります: carryover", [](Json& r) { r.push_back(r[0]); });
+    refused("知らない施策の反応があります", [](Json& r) { r[0]["id"] = "other"; });
+    refused("share の合計が 100 ではありません", [](Json& r) { r[0]["items"][0]["share"] = 10; });
+    refused("share が 0 以上の数ではありません", [](Json& r) { r[0]["items"][0]["share"] = -5; });
+    refused("stance が -2..2 の整数ではありません", [](Json& r) { r[0]["items"][0]["stance"] = 0.5; });
+    refused("stance が -2..2 の整数ではありません", [](Json& r) { r[0]["items"][0].erase("stance"); });
+    refused("loud か act が決まった語ではありません", [](Json& r) { r[0]["items"][0]["loud"] = "noisy"; });
+    refused("一言の無い反応があります", [](Json& r) { r[0]["items"][0]["text"] = " "; });
+    refused("反応は施策ごとに 5〜8 件にしてください", [](Json& r) { r[0]["items"] = Json::array({r[0]["items"][0]}); });
+}
 
-    const auto run = calibrate_cobra_closed_loop(llm, std::string("over-rational-llm"), 2, 42);
-    CHECK_EQ(run.before.scores.size(), 5u);
-    CHECK(run.before.meanAbsGap > 1.0);
-    CHECK(!run.before.controlDirective.empty());
-    CHECK(run.iterations >= 1);
-    CHECK(run.after.meanAbsGap < 0.25);
-    CHECK(run.after.meanAbsGap < run.before.meanAbsGap * 0.25);
+TEST_CASE("the loud few are read apart from the head count, and left unread when nobody is loud") {
+    // 人数では賛成寄りだが、自分から言うのは反対の人だけ。
+    const auto mixed = summarize_reactions({{"a", "", "", 1, 70, Loudness::silent, ReactionAct::use},
+                                            {"b", "", "", -2, 20, Loudness::loud, ReactionAct::same},
+                                            {"c", "", "", 0, 10, Loudness::asked, ReactionAct::same}});
+    CHECK(mixed.summary.lean == Lean::support);
+    CHECK(mixed.summary.loudLean && *mixed.summary.loudLean == Lean::against);
+    CHECK_EQ(mixed.items[0].text, std::string("a"));
+    CHECK(std::abs(mixed.items[0].share - 0.7) < 1e-9);
+    CHECK_EQ(std::string(share_word(mixed.summary.silentShare)), std::string("半数以上"));
+    CHECK_EQ(std::string(share_word(0.05)), std::string("少ない"));
 
-    const auto j = cobra_profile_to_json(run.after);
-    CHECK_EQ(j["model"].get<std::string>(), std::string("over-rational-llm"));
-    CHECK_EQ(j["scores"].size(), 5u);
+    const auto quiet = summarize_reactions({{"a", "", "", 1, 50, Loudness::silent, ReactionAct::same}, {"b", "", "", -1, 50, Loudness::asked, ReactionAct::same}});
+    CHECK(!quiet.summary.loudLean);
+    CHECK(quiet.summary.lean == Lean::unclear);
+    CHECK(std::abs(quiet.summary.supportButIdle - 0.5) < 1e-9);
+    CHECK_THROWS(summarize_reactions({{"a", "", "", 1, 0, Loudness::silent, ReactionAct::same}}));
 }
 
 DI_TEST_MAIN()

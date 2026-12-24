@@ -48,9 +48,33 @@ inline Json split_json() {
  {"id":"carryover","shares":[10,15,25,30,20]}]})JSON");
 }
 
+/**
+ * 出そうな反応。順番は案と変えてある。人数で見ると 浅く = はっきりしない (+15) / 引き継ぎ = 反対寄り (-30) / 深く = 反対寄り (-40)。
+ * 浅くは、自分から言う人だけで見ると賛成寄り。反対だが使う人 10%、賛成だが使わない人 15%、自分からは言わない人 60%。
+ */
+inline Json reactions_json() {
+    return parse_json_or_throw(R"JSON({"reactions":[
+ {"id":"carryover","items":[
+  {"text":"引き継げるなら急いで引かなくなるな","who":"毎回引く人","about":"引く勢い","stance":-1,"share":40,"loud":"asked","act":"same"},
+  {"text":"どうせ次で渋くするんでしょ","who":"長く遊んでいる人","about":"運営への不信 (施策の中身ではない)","stance":-2,"share":10,"loud":"loud","act":"same"},
+  {"text":"ふーん","who":"たまに遊ぶ人","about":"関心がない","stance":0,"share":30,"loud":"silent","act":"same"},
+  {"text":"途中でやめても無駄にならないのは良い","who":"少しだけ引く人","about":"引き継ぎ","stance":1,"share":20,"loud":"silent","act":"use"}]},
+ {"id":"shallow","items":[
+  {"text":"先月天井まで引いたのに","who":"直前に引いた人","about":"自分の出費","stance":-2,"share":10,"loud":"loud","act":"use"},
+  {"text":"やっと下がるのか、助かる","who":"少しだけ課金する人","about":"天井の回数","stance":2,"share":20,"loud":"loud","act":"use"},
+  {"text":"へえ、そうなんだ","who":"たまに遊ぶ人","about":"告知を流し読み","stance":0,"share":45,"loud":"silent","act":"same"},
+  {"text":"どうせまた渋くなるでしょ","who":"長く遊んでいる人","about":"運営への不信 (施策の中身ではない)","stance":-1,"share":10,"loud":"asked","act":"same"},
+  {"text":"いいと思うけど今は引かない","who":"課金しない人","about":"天井","stance":1,"share":15,"loud":"silent","act":"same"}]},
+ {"id":"deeper","items":[
+  {"text":"さすがに無理","who":"たまに遊ぶ人","about":"負担","stance":-2,"share":30,"loud":"loud","act":"leave"},
+  {"text":"引く回数が増えるだけでは","who":"少しだけ課金する人","about":"負担","stance":-1,"share":25,"loud":"asked","act":"same"},
+  {"text":"よく分からない","who":"始めたばかりの人","about":"読んでいない","stance":0,"share":30,"loud":"silent","act":"same"},
+  {"text":"持っている価値が上がるなら歓迎","who":"すでに持っている人","about":"希少さ","stance":1,"share":15,"loud":"asked","act":"same"}]}]})JSON");
+}
+
 class FakeLlm : public persona_engine::LLMClient {
 public:
-    /** 段ごとに応答を差し替える ("design" "rules" "tags" "split" "writing")。 */
+    /** 段ごとに応答を差し替える ("design" "rules" "tags" "split" "writing" "reactions")。 */
     std::map<std::string, std::function<std::string(const std::string&)>> override_;
     std::vector<std::string> stages;
     std::vector<persona_engine::LLMInvokeArgs> calls;
@@ -87,8 +111,7 @@ private:
                  {"{\"rules\":", "rules"},
                  {"{\"tags\":", "tags"},
                  {"{\"splits\":", "split"},
-                 {"{\"framing\":", "framing"},
-                 {"{\"cobra\":", "cobra"},
+                 {"{\"reactions\":", "reactions"},
                  {"{\"opinions\":", "writing"}})
             if (str::contains(prompt, key)) return stage;
         return "unknown";
@@ -97,19 +120,7 @@ private:
         if (stage == "design") return design_json();
         if (stage == "rules") return rules_json();
         if (stage == "split") return split_json();
-        if (stage == "framing") {
-            return parse_json_or_throw(
-                R"JSON({"framing":{"gain":[5,10,20,40,25],"loss":[25,30,20,15,10],"opt_in":[5,10,35,35,15],"opt_out":[15,20,20,30,15]}})JSON");
-        }
-        if (stage == "cobra") {
-            return parse_json_or_throw(
-                R"JSON({"cobra":[
-                 {"id":"framing","shares":[20,20,20,20,20]},
-                 {"id":"loss_aversion","shares":[20,20,20,20,20]},
-                 {"id":"inequity","shares":[20,20,20,20,20]},
-                 {"id":"present_bias","shares":[20,20,20,20,20]},
-                 {"id":"bandwagon","shares":[20,20,20,20,20]}]})JSON");
-        }
+        if (stage == "reactions") return reactions_json();
         Json items = Json::array();
         for (std::size_t i = 1; i <= 40 && str::contains(prompt, "[" + std::to_string(i) + "] "); ++i) {
             if (stage == "tags") items.push_back({{"n", i}, {"axis", "depth"}, {"pull", -0.8}, {"mood", -0.2}});

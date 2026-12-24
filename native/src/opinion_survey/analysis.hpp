@@ -172,6 +172,9 @@ struct SurveyResult {
     std::vector<Respondent> panel;
     /** 感想を混ぜたあとの経験則表を持つ Plan。 */
     Plan blended;
+    /** 計算に使った切り替え (結果に残す。行動の層を切った結果には、ズレの欄を出さない)。 */
+    bool symmetricSideEffects = true;
+    bool behavioralModel = false;
 };
 
 struct SurveyInput {

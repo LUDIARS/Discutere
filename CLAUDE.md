@@ -280,6 +280,10 @@ env)。`discutere.config.example.json` 参照。詳細は `docs/ws-gateway-confi
   **施策への賛否は直接見積もらせた割れ方の向きと幅だけを出し** (`lean.hpp`、DI-OS-11/12)、計算の賛成率は反対に寄るので
   報告・画面・指示文に出さない。計算からは施策・層・市場どうしの違いだけを読む。本体 `native/src/opinion_survey/`
   (計算部は JSON・DB・LLM に依存しない)。答える人の軸の表は `respondent_axes.hpp`。設定 `opinionSurvey`。
+  **出そうな反応 (2026-12-24、DESIGN.md §7.4)**: 分析の最後に、施策の名前・変わるところ・選べるかだけを見せて、告知のあとに出そうな反応を
+  LLM に型を与えずに書かせる (`reactions.hpp`、`Elicitor::ask_reactions`、DI-OS-13)。人数は言葉で出し、声の大きい人だけの向きと分けて読む。
+  向きを決める材料にはしない。副作用は軸と同じ尺度で数える (`symmetricSideEffects` 既定 true、実際の数字とは未照合)。
+  行動経済学の層 (`behavioralModel`) は実験用で既定 false (`spec/plan/2026-12-24-di2-v22-behavioral-engine-design.md` §8)。
 
 - **Web だけで議論を続ける操作 (2026-12-24)**: `/flow` に、止まった議論のやり直し (`/redo`)・再議論の下書き (`/rediscuss`)・
   HTML / まとめの保存 (`/transcript`)・ペーパーへの材料追加 (`/paper/enrich`)・開始時の「似ているゲーム」欄を置いた

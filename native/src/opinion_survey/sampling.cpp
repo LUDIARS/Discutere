@@ -119,6 +119,10 @@ public:
                     const double pref = (plan_.rules[s][a].pull + plan_.axes[a].goalEffect * seg.profile[GOAL_AXIS]) * intensity;
                     u += blend * pref * (pol.levels[a] - plan_.axes[a].statusQuo);
                 }
+                // answer() の rat_own と同じ基準にする (変化の手間を入れる)。抜くと、全員が「いちばん得をする層より不利」になる。
+                const double avg_change = change / static_cast<double>(plan_.axes.size());
+                const double resist = std::max(0.0, 1.0 + trait_effect(seg.profile, &RespondentAxis::onChange));
+                u += model_.symmetricSideEffects ? -0.35 * model_.changeCost * avg_change : -model_.changeCost * resist * avg_change;
                 if (u < 0.0) u *= spared;
                 for (const auto& ef : pol.sideEffects) {
                     if (!ef.segmentId.empty() && ef.segmentId != seg.id) continue;

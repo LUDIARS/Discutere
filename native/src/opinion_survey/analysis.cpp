@@ -411,6 +411,8 @@ SurveyResult analyze_survey(const SurveyInput& input) {
     result.materialVoices = static_cast<int>(input.material.size());
     result.holdoutVoices = static_cast<int>(input.holdout.size());
     result.blended = blend_material(input.plan, input.material);
+    result.symmetricSideEffects = input.options.model.symmetricSideEffects;
+    result.behavioralModel = input.options.model.behavioralModel;
     const Plan& plan = result.blended;
     const Population population{input.personas, input.material};
 

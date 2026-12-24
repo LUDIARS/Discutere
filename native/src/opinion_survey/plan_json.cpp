@@ -70,7 +70,7 @@ Json segments_json(const Plan& plan, const std::vector<Interval>& values, const 
     return out;
 }
 
-Json policy_json(const Plan& plan, const PolicyResult& r) {
+Json policy_json(const Plan& plan, const PolicyResult& r, bool behavioral) {
     const auto& policy = plan.policies[r.policy];
     Json out{{"id", policy.id},
              {"label", policy.label},
@@ -89,17 +89,6 @@ Json policy_json(const Plan& plan, const PolicyResult& r) {
              {"patternLabel", pattern_label(r.pattern)},
              {"strictNet", r.strictNet},
              {"optimisticNet", r.optimisticNet},
-             {"rationalNet", interval_json(r.rationalNet)},
-             {"behavioralGap", interval_json(r.behavioralGap)},
-             {"longTermNet", interval_json(r.longTermNet)},
-             {"biasBreakdown",
-              {{"lossAversion", r.biasBreakdown.lossAversion},
-               {"sunkCost", r.biasBreakdown.sunkCost},
-               {"inequity", r.biasBreakdown.inequity},
-               {"presentBias", r.biasBreakdown.presentBias},
-               {"defaultEffect", r.biasBreakdown.defaultEffect},
-               {"probabilitySalience", r.biasBreakdown.probabilitySalience},
-               {"total", r.biasBreakdown.total()}}},
              {"diffusion", diffusion_json(r.diffusion)},
              {"reach", interval_json(r.reach)},
              {"shape", shape_id(r.shape)},
@@ -111,6 +100,19 @@ Json policy_json(const Plan& plan, const PolicyResult& r) {
     for (std::size_t g = 0; g < ADOPTER_GROUPS; ++g)
         groups.push_back({{"id", ADOPTER_GROUP_IDS[g]}, {"label", ADOPTER_GROUP_LABELS[g]}, {"share", interval_json(r.groups[g])}});
     out["groups"] = std::move(groups);
+    // 行動の層を切った計算では 0 になるだけなので、入れたときだけ書く (報告と画面は、この欄があるときだけ節を出す)。
+    if (behavioral) {
+        out["rationalNet"] = interval_json(r.rationalNet);
+        out["behavioralGap"] = interval_json(r.behavioralGap);
+        out["longTermNet"] = interval_json(r.longTermNet);
+        out["biasBreakdown"] = {{"lossAversion", r.biasBreakdown.lossAversion},
+                                {"sunkCost", r.biasBreakdown.sunkCost},
+                                {"inequity", r.biasBreakdown.inequity},
+                                {"presentBias", r.biasBreakdown.presentBias},
+                                {"defaultEffect", r.biasBreakdown.defaultEffect},
+                                {"probabilitySalience", r.biasBreakdown.probabilitySalience},
+                                {"total", r.biasBreakdown.total()}};
+    }
     Json reasons = Json::array();
     for (const auto& reason : r.reasons) {
         if (reasons.size() >= 12) break;
@@ -373,7 +375,7 @@ Json result_to_json(const SurveyResult& result) {
                                 {"observedHi", d.check.observedHi},
                                 {"simulatedHigh", d.check.simulatedHigh}}}});
     }
-    for (const auto& p : result.policies) policies.push_back(policy_json(plan, p));
+    for (const auto& p : result.policies) policies.push_back(policy_json(plan, p, result.behavioralModel));
     add_ranks(result.policies, policies);
     for (const auto& a : result.ablations)
         ablations.push_back({{"id", a.id}, {"label", a.label}, {"netChange", a.netChange}, {"effectChange", a.effectChange},
@@ -436,6 +438,7 @@ Json result_to_json(const SurveyResult& result) {
     }
 
     return Json{{"engineVersion", ENGINE_VERSION},
+                {"model", {{"symmetricSideEffects", result.symmetricSideEffects}, {"behavioralModel", result.behavioralModel}}},
                 {"respondents", result.panel.size()},
                 {"satisfied", interval_json(result.satisfied)},
                 {"policies", policies},

@@ -11,7 +11,7 @@
 namespace di::opinion_survey {
 
 /** 結果に残す計算の版。式・既定値を変えたら上げる。 */
-inline constexpr const char* ENGINE_VERSION = "di2-2026-12-24.1";
+inline constexpr const char* ENGINE_VERSION = "di2-2026-12-24.2";
 
 /** モンテカルロ標本誤差が飽和する固定母集団サイズ (確かさの区間は人数ではなく前提を揺らしたやり直しから出す)。 */
 inline constexpr int SINGLE_MARKET_RESPONDENTS = 600;       // 単一試行の標本誤差上限 ±4.0%、最小層 5% で 30 人確保
@@ -52,9 +52,12 @@ struct SideEffect {
     std::string scope = "external";
 };
 
-/** 施策が発火させる行動経済学トリガー (v2.2)。すべて省略時は中立値 (0 / "auto")。 */
+/**
+ * 施策が発火させる行動経済学トリガー (v2.2 の実験用)。すべて省略時は中立値 (0 / "auto")。
+ * ModelParams::behavioralModel が true のときだけ計算に効く。既定は false なので、設計の指示文でも聞かない。
+ */
 struct BehavioralProfile {
-    /** 初期値の出し方: "auto" (optional から推定) | "mandatory" | "opt_in" | "opt_out"。 */
+    /** 初期値の出し方: "auto" (初期値の効果を入れない) | "mandatory" | "opt_in" | "opt_out"。 */
     std::string defaultMode = "auto";
     /** 既存の投資・周回・課金・習得の価値を毀損する度合い (0..1)。サンクコスト／保有効果の元。 */
     double sunkCostThreat = 0.0;
@@ -191,10 +194,14 @@ struct ModelParams {
     double sideEffectScale = 1.0;
 
     // --- v2.2 対称化＋行動経済学バイアスレイヤー ---
-    /** 副作用を軸便益と同じ blend 尺度 (下限 0.35) で対称評価するか (false で旧 v2.1 の非対称生減算)。 */
+    /** 副作用を軸便益と同じ blend 尺度 (下限 0.30) で対称評価するか (false で旧 v2.1 の非対称生減算)。 */
     bool symmetricSideEffects = true;
-    /** 行動経済学レイヤーを有効にするか (false で対称な合理的ベースラインのみ)。 */
-    bool behavioralModel = true;
+    /**
+     * 行動経済学レイヤーを有効にするか (false で対称な合理的ベースラインのみ)。
+     * 既定は false。実際の投票・調査との照合がまだ無く、副作用との二重計上も整理できていないため、実験のときだけ true にする
+     * (spec/plan/2026-12-24-di2-v22-behavioral-engine-design.md §8)。
+     */
+    bool behavioralModel = false;
     /** CPT 価値関数のべき指数 α (Tversky & Kahneman 1992: 0.88)。 */
     double cptAlpha = 0.88;
     /** CPT 損失回避係数の母集団平均 λ (Brown et al. 2024 JEL メタ分析 1.955 [1.82, 2.11] 準拠)。 */
