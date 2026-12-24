@@ -85,6 +85,9 @@ struct PolicyResult {
     /** セグメントごとの 賛成 - 反対 と、その向きがやり直しでそろった割合。 */
     std::vector<Interval> netBySegment;
     std::vector<double> segmentSignShare;
+    /** セグメントの 賛成 - 反対 から全体の 賛成 - 反対 を引いたもの (平均よりどちらへ寄るか) と、その向きがそろった割合。 */
+    std::vector<Interval> leanBySegment;
+    std::vector<double> segmentLeanShare;
     std::array<double, BANDS> netByBand{};
     double bandSlope = 0;
     SupportPattern pattern = SupportPattern::undecided;
@@ -110,6 +113,9 @@ struct MarketPolicyResult {
     Interval neutral;
     Interval against;
     Interval net;
+    /** 市場の 賛成 - 反対 から全市場の 賛成 - 反対 を引いたものと、その向きがそろった割合。 */
+    Interval lean;
+    double leanShare = 0;
 };
 
 struct MarketResult {

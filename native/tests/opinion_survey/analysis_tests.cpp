@@ -52,6 +52,19 @@ TEST_CASE("opposite segments are reported as split, not averaged away") {
     CHECK(r.policies[0].netBySegment[1].hi < 0);
 }
 
+TEST_CASE("who leans which way survives when everything is pushed toward against") {
+    auto plan = known_plan({{0.9, 0.0}, {-0.9, 0.0}});
+    const auto plain = analyze(plan);
+    plan.policies[0].sideEffects = {{"全員が失うもの", "", 0.4}};
+    const auto sunk = analyze(plan);
+    CHECK(sunk.policies[0].support.mid - sunk.policies[0].against.mid < plain.policies[0].support.mid - plain.policies[0].against.mid - 0.15);
+    for (const auto* r : {&plain, &sunk}) {
+        const auto& p = r->policies[0];
+        CHECK(p.leanBySegment[0].lo > 0 && clear_side(p.leanBySegment[0], p.segmentLeanShare[0]));
+        CHECK(p.leanBySegment[1].hi < 0 && clear_side(p.leanBySegment[1], p.segmentLeanShare[1]));
+    }
+}
+
 TEST_CASE("a chasm appears only when the majority waits for others") {
     auto plan = known_plan({{0.9, 0.0}, {0.25, 0.0}});
     plan.segments[0].share = 0.12;
@@ -361,6 +374,7 @@ TEST_CASE("multi-market mode uses fixed per-market sizing and post-stratificatio
     CHECK_EQ(r.byMarket[1].respondents, PER_MARKET_RESPONDENTS);
     CHECK(r.byMarket[0].policies[0].net.mid > 0.25);
     CHECK(r.byMarket[1].policies[0].net.mid < -0.25);
+    CHECK(r.byMarket[1].policies[0].lean.hi < 0 && clear_side(r.byMarket[1].policies[0].lean, r.byMarket[1].policies[0].leanShare));
     // 均等抽出 (400 vs 400) でも市場シェア 80:20 の事後重みにより全体は賛成優勢になる。
     CHECK(r.policies[0].support.mid > r.policies[0].against.mid + 0.15);
 }

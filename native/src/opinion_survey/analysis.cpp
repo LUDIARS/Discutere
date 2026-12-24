@@ -107,9 +107,9 @@ struct Replicas {
     /** [軸][回] */
     std::vector<std::vector<double>> effects, wantsHigh;
     /** [軸][セグメント][回] / [施策][セグメント][回] */
-    std::vector<std::vector<std::vector<double>>> segmentEffects, segmentNets;
+    std::vector<std::vector<std::vector<double>>> segmentEffects, segmentNets, segmentLeans;
     /** 国・地域別: [市場][施策][回] */
-    std::vector<std::vector<std::vector<double>>> marketSupport, marketNeutral, marketAgainst, marketNet;
+    std::vector<std::vector<std::vector<double>>> marketSupport, marketNeutral, marketAgainst, marketNet, marketLean;
     std::vector<double> satisfied;
     std::vector<int> factionCounts;
     int convergedReplications = 0;
@@ -128,11 +128,13 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
     out.wantsHigh.resize(plan.axes.size());
     out.segmentEffects.assign(plan.axes.size(), std::vector<std::vector<double>>(plan.segments.size()));
     out.segmentNets.assign(policies, std::vector<std::vector<double>>(plan.segments.size()));
+    out.segmentLeans.assign(policies, std::vector<std::vector<double>>(plan.segments.size()));
     if (markets > 0) {
         out.marketSupport.assign(markets, std::vector<std::vector<double>>(policies));
         out.marketNeutral.assign(markets, std::vector<std::vector<double>>(policies));
         out.marketAgainst.assign(markets, std::vector<std::vector<double>>(policies));
         out.marketNet.assign(markets, std::vector<std::vector<double>>(policies));
+        out.marketLean.assign(markets, std::vector<std::vector<double>>(policies));
     }
     SurveyRng rng(options.seed ^ 0xA5A5A5A5A5A5A5A5ull);
     const int faction_stride = std::max(1, options.replications / 20);
@@ -162,7 +164,10 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
                 people_w[r.segment] += w;
             }
             for (std::size_t s = 0; s < net.size(); ++s)
-                if (people_w[s] > 0) out.segmentNets[p][s].push_back(net[s] / people_w[s]);
+                if (people_w[s] > 0) {
+                    out.segmentNets[p][s].push_back(net[s] / people_w[s]);
+                    out.segmentLeans[p][s].push_back(net[s] / people_w[s] - t.net());
+                }
 
             for (std::size_t m = 0; m < markets; ++m) {
                 const auto mt = tally(panel, p, &plan.markets[m].id);
@@ -170,6 +175,7 @@ Replicas replicate(const Plan& plan, const Population& population, const SurveyO
                 out.marketNeutral[m][p].push_back(mt.neutral);
                 out.marketAgainst[m][p].push_back(mt.against);
                 out.marketNet[m][p].push_back(mt.net());
+                out.marketLean[m][p].push_back(mt.net() - t.net());
             }
         }
         const auto best = static_cast<std::size_t>(std::ranges::max_element(nets) - nets.begin());
@@ -451,6 +457,10 @@ SurveyResult analyze_survey(const SurveyInput& input) {
             r.netBySegment.push_back(interval(nets));
             r.segmentSignShare.push_back(sign_share(nets, static_cast<std::size_t>(o.replications)));
         }
+        for (const auto& leans : replicas.segmentLeans[p]) {
+            r.leanBySegment.push_back(interval(leans));
+            r.segmentLeanShare.push_back(sign_share(leans, static_cast<std::size_t>(o.replications)));
+        }
         // 新しさ志向 5 層の賛否は 1 回の試行ではなく、リプリケーションの中央値から読む。
         for (std::size_t b = 0; b < BANDS; ++b) r.netByBand[b] = median(replicas.bandNets[p][b]);
         r.bandSlope = theil_sen({r.netByBand.begin(), r.netByBand.end()});
@@ -490,7 +500,9 @@ SurveyResult analyze_survey(const SurveyInput& input) {
             mr.respondents = static_cast<int>(std::ranges::count_if(panel, [&](const Respondent& r) { return r.marketId == mr.id; }));
             for (std::size_t p = 0; p < plan.policies.size(); ++p) {
                 mr.policies.push_back({p, interval(replicas.marketSupport[m][p]), interval(replicas.marketNeutral[m][p]),
-                                       interval(replicas.marketAgainst[m][p]), interval(replicas.marketNet[m][p])});
+                                       interval(replicas.marketAgainst[m][p]), interval(replicas.marketNet[m][p]),
+                                       interval(replicas.marketLean[m][p]),
+                                       sign_share(replicas.marketLean[m][p], static_cast<std::size_t>(o.replications))});
             }
             result.byMarket.push_back(std::move(mr));
         }

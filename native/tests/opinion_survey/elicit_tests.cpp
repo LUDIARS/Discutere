@@ -1,4 +1,4 @@
-// LLM に聞く段: 形の検査・聞き直し・見比べ・人格の写し。
+// LLM に聞く段: 形の検査・聞き直し・割れ方の見積もり・人格の写し。
 #include <atomic>
 #include <algorithm>
 #include <cmath>
@@ -26,6 +26,13 @@ std::string repo_root() { return env::get("DI_REPO_ROOT").value_or(".."); }
 Plan complete_plan(FakeLlm& llm) {
     Elicitor elicitor(llm, std::nullopt);
     return elicitor.fill_rules(elicitor.design({"天井を下げるか", "", "", {}, {}}, known_concerns()));
+}
+
+SurveyResult analyzed(FakeLlm& llm) {
+    SurveyInput in;
+    in.plan = complete_plan(llm);
+    in.options = quick();
+    return analyze_survey(in);
 }
 
 } // namespace
@@ -120,36 +127,117 @@ TEST_CASE("the call limit stops a runaway survey") {
     CHECK_THROWS(elicitor.tag_voices(plan, std::vector<std::string>(200, "x")));
 }
 
-TEST_CASE("cross check compares the same people on the same policies") {
+TEST_CASE("the split is asked for the group, matched by id and read as a lean") {
     FakeLlm llm;
-    SurveyInput in;
-    in.plan = complete_plan(llm);
-    in.options = quick();
-    const auto result = analyze_survey(in);
+    const auto result = analyzed(llm);
     Elicitor elicitor(llm, std::nullopt);
-    const auto check = elicitor.cross_check(result, {}, 12);
-    CHECK_EQ(check.respondents, 12);
-    CHECK_EQ(check.directMean[0], 5.0);
-    CHECK(check.sameSide > 0 && check.sameSide <= 1);
+    const auto asked_at = llm.calls.size();
+    const auto direct = elicitor.ask_split({"使わない議題", "ゲームA", "天井は 90 回", {}, {}}, result);
+    CHECK_EQ(elicitor.stats().calls, 1);
+    CHECK_EQ(direct.policies.size(), 3u);
+    CHECK(std::abs(direct.policies[0].net() - 0.60) < 1e-9);  // 応答の順番ではなく id で合わせる
+    CHECK(std::abs(direct.policies[2].net() + 0.10) < 1e-9);
+    CHECK(direct.policies[0].range.lean == Lean::support && !direct.policies[0].range.oppositePossible);
+    CHECK(direct.policies[1].range.lean == Lean::support && direct.policies[1].range.oppositePossible);
+    CHECK(direct.policies[2].range.lean == Lean::unclear);
+    // 計算の並びも直接と同じなら 1、逆なら -1。
+    const auto agreement = [&](std::vector<double> support) {
+        auto r = result;
+        for (std::size_t p = 0; p < support.size(); ++p) { r.policies[p].support.mid = support[p]; r.policies[p].against.mid = 0; }
+        return Elicitor(llm, std::nullopt).ask_split({}, r).rankCorrelation;
+    };
+    CHECK(*agreement({0.3, 0.2, 0.1}) > 0.999);
+    CHECK(*agreement({0.1, 0.2, 0.3}) < -0.999);
+
+    const auto& call = llm.calls[asked_at];
+    for (const char* wanted : {"天井を下げるか", "天井は 90 回", "ゲームA の遊び手全体", "- shallow: 天井を浅くする"}) CHECK(str::contains(call.prompt, wanted));
+    // 副作用と計算の結果は見せない。割合を 0 に寄せる指示も渡さない。
+    for (const char* hidden : {"先に引いた人の投資が目減りする", "裏で失うもの", "全体に逆風"}) CHECK(!str::contains(call.prompt, hidden));
+    CHECK(call.system && !str::contains(*call.system, "0 に近づけ"));
+    CHECK(call.privatePrompt);
+
     CHECK(*spearman({1, 2, 3}, {10, 20, 30}) > 0.999);
     CHECK(*spearman({1, 2, 3}, {3, 2, 1}) < -0.999);
     CHECK(!spearman({1, 1, 1}, {1, 2, 3}));
 }
 
-TEST_CASE("the writing prompt carries only computed numbers and keeps given sides") {
+TEST_CASE("policies tied in the split are not given an order by rounding") {
     FakeLlm llm;
-    SurveyInput in;
-    in.plan = complete_plan(llm);
-    in.options = quick();
-    const auto result = analyze_survey(in);
+    const auto result = analyzed(llm);
+    // どれも net +20。割って足し引きすると 0.2 の前後に端数が割れる。
+    llm.override_["split"] = [](const std::string&) {
+        return std::string(R"({"splits":[{"id":"shallow","shares":[0,10,60,0,30]},{"id":"carryover","shares":[0,0,80,0,20]},{"id":"deeper","shares":[0,10,60,10,20]}]})");
+    };
+    const auto direct = Elicitor(llm, std::nullopt).ask_split({}, result);
+    for (const auto& p : direct.policies) CHECK(p.range.lean == Lean::support);
+    CHECK(!direct.rankCorrelation);
+}
+
+TEST_CASE("a split without a game or status quo still says who is asked") {
+    FakeLlm llm;
+    auto result = analyzed(llm);
+    result.blended.markets = {{"jp", "日本", 0.5, {}, {}}, {"na", "北米", 0.5, {}, {}}};
+    Elicitor(llm, std::nullopt).ask_split({"", "", "", {}, {}}, result);
+    CHECK(str::contains(llm.calls.back().prompt, "この議題に関わる遊び手全体 (日本、北米)"));
+    CHECK(!str::contains(llm.calls.back().prompt, "# 今の状態"));
+}
+
+TEST_CASE("a split that does not add up is asked again once, then given up") {
+    FakeLlm llm;
+    const auto result = analyzed(llm);
+    const auto refused = [&](const std::string& reason, const std::function<void(Json&)>& edit) {
+        int n = 0;
+        llm.override_["split"] = [&](const std::string& prompt) {
+            auto json = split_json();
+            if (n++ == 0) edit(json["splits"]);
+            else CHECK(str::contains(prompt, reason));
+            return json_stringify(json);
+        };
+        CHECK_EQ(Elicitor(llm, std::nullopt).ask_split({}, result).policies.size(), 3u);
+        CHECK_EQ(n, 2);
+        llm.override_["split"] = [&](const std::string&) {
+            auto json = split_json();
+            edit(json["splits"]);
+            return json_stringify(json);
+        };
+        CHECK_THROWS(Elicitor(llm, std::nullopt).ask_split({}, result));
+    };
+    refused("答えの無い施策があります: deeper", [](Json& s) { s.erase(0); });
+    refused("同じ施策の答えが 2 つあります: deeper", [](Json& s) { s.push_back(s[0]); });
+    refused("知らない施策の答えがあります", [](Json& s) { s[0]["id"] = "other"; });
+    refused("割合が 5 つありません", [](Json& s) { s[0]["shares"].erase(0); });
+    refused("割合が 0 以上の数ではありません", [](Json& s) { s[0]["shares"] = {-10, 30, 30, 30, 20}; });
+    refused("割合が 0 以上の数ではありません", [](Json& s) { s[0]["shares"][0] = "20"; });
+    refused("割合の合計が 100 ではありません", [](Json& s) { s[0]["shares"] = {10, 20, 30, 20, 10}; });
+}
+
+TEST_CASE("the writing prompt carries leans instead of computed support, and keeps given sides") {
+    FakeLlm llm;
+    const auto result = analyzed(llm);
     Elicitor elicitor(llm, std::nullopt);
-    const auto writing = elicitor.write(result);
+    auto sided = result;  // 層の寄り方を決めて、列が入れ替わっていないかを見る。
+    sided.policies[0].leanBySegment = {{0.3, 0.2, 0.4}, {-0.3, -0.4, -0.2}};
+    sided.policies[0].segmentLeanShare = {1.0, 1.0};
+    const auto writing = elicitor.write(sided, elicitor.ask_split({}, sided));
     CHECK(!writing.opinions.empty());
     CHECK_EQ(writing.proposals.size(), 1u);
     for (const auto& o : writing.opinions) {
         const int likert = result.panel[static_cast<std::size_t>(o.respondent)].answers[o.policy].likert;
         CHECK(o.side > 0 ? likert >= 4 : likert <= 2);
     }
+    const auto facts = [&] {
+        const auto& prompt = llm.calls.back().prompt;
+        return prompt.substr(0, prompt.find("# 意見を書く人"));
+    };
+    CHECK(str::contains(facts(), "天井を浅くする: 向き (LLM の見積もり) = 賛成寄り、幅 = はっきりしない〜賛成寄り"));
+    CHECK(str::contains(facts(), "天井を深くする: 向き (LLM の見積もり) = はっきりしない"));
+    CHECK(str::contains(facts(), "全体より賛成に寄る層 = たまに遊ぶ人、全体より反対に寄る層 = やり込む人"));
+    CHECK(str::contains(llm.calls.back().prompt, "向きは集計ではなく LLM の見積もりとして書く"));
+    for (const char* level : {"%", "強い反対", "全体に逆風", "全体に追い風", "賛成が多い層"}) CHECK(!str::contains(facts(), level));
+
+    elicitor.write(result, std::nullopt);
+    CHECK_EQ(FakeLlm::count(facts(), "= 出せていない"), 3u);
+    CHECK(!str::contains(facts(), "幅 ="));
 }
 
 TEST_CASE("bundled personas load without Histrio and only add differences between people") {

@@ -40,9 +40,17 @@ inline Json rules_json() {
  {"segment":"core","axis":"carry","pull":0.9,"spread":0.5,"basis":"guess"}]})JSON");
 }
 
+/** 順番は案と変えてある。net は 浅く +60 / 引き継ぎ +25 / 深く -10。 */
+inline Json split_json() {
+    return parse_json_or_throw(R"JSON({"splits":[
+ {"id":"deeper","shares":[20,20,30,20,10]},
+ {"id":"shallow","shares":[5,5,20,40,30]},
+ {"id":"carryover","shares":[10,15,25,30,20]}]})JSON");
+}
+
 class FakeLlm : public persona_engine::LLMClient {
 public:
-    /** 段ごとに応答を差し替える ("design" "rules" "tags" "answers" "writing")。 */
+    /** 段ごとに応答を差し替える ("design" "rules" "tags" "split" "writing")。 */
     std::map<std::string, std::function<std::string(const std::string&)>> override_;
     std::vector<std::string> stages;
     std::vector<persona_engine::LLMInvokeArgs> calls;
@@ -75,21 +83,20 @@ public:
 private:
     static std::string stage_of(const std::string& prompt) {
         for (const auto& [key, stage] : std::vector<std::pair<std::string, std::string>>{
-                 {"{\"axes\":", "design"}, {"{\"rules\":", "rules"}, {"{\"tags\":", "tags"}, {"{\"answers\":", "answers"}, {"{\"opinions\":", "writing"}})
+                 {"{\"axes\":", "design"}, {"{\"rules\":", "rules"}, {"{\"tags\":", "tags"}, {"{\"splits\":", "split"}, {"{\"opinions\":", "writing"}})
             if (str::contains(prompt, key)) return stage;
         return "unknown";
     }
     static Json reply(const std::string& stage, const std::string& prompt) {
         if (stage == "design") return design_json();
         if (stage == "rules") return rules_json();
+        if (stage == "split") return split_json();
         Json items = Json::array();
         for (std::size_t i = 1; i <= 40 && str::contains(prompt, "[" + std::to_string(i) + "] "); ++i) {
             if (stage == "tags") items.push_back({{"n", i}, {"axis", "depth"}, {"pull", -0.8}, {"mood", -0.2}});
-            if (stage == "answers") items.push_back({{"n", i}, {"scores", {{"shallow", 5}, {"carryover", 4}, {"deeper", 1}}}});
             if (stage == "writing") items.push_back({{"n", i}, {"text", "意見その" + std::to_string(i)}});
         }
         if (stage == "tags") return {{"tags", items}};
-        if (stage == "answers") return {{"answers", items}};
         return {{"opinions", items}, {"proposals", Json::array({{{"title", "天井を少し浅くする"}, {"body", "まず期間を限って試す。"}}})}};
     }
     std::mutex m_;
