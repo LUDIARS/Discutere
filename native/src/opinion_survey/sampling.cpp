@@ -234,6 +234,10 @@ public:
         if (model_.view.enabled) {
             const double score = view_score(r.traits) + view_rng.normal(0, VIEW_NOISE);
             r.view = score < view_cut_none_ ? ViewLevel::none : score >= view_cut_full_ ? ViewLevel::full : ViewLevel::glance;
+            // 頭に置ける点の数。下限・中央・上限 を 1:2:1。読む深さによらず引く。
+            const double u = view_rng.unit();
+            const int lo = std::max(1, model_.view.capacityMin), hi = std::max(lo, model_.view.capacityMax);
+            r.capacity = u < 0.25 ? lo : u < 0.75 ? (lo + hi) / 2 : hi;
         }
 
         const double satisfaction = model_.baseSatisfaction + model_.moodWeight * r.traits[EXPERIENCE_AXIS];
@@ -267,10 +271,10 @@ private:
     /** 読む深さを決める点。熱量の高い人・今のままに愛着のある人ほど、告知を読む。 */
     static double view_score(const std::vector<double>& traits) { return traits[INVOLVEMENT_AXIS] + 0.5 * traits[ATTACHMENT_AXIS]; }
 
-    /** その人に見えた分。axis も effect も無ければ何も読んでいない。 */
+    /** その人に見えた分。どれも false なら何も読んでいない。 */
     struct Seen {
-        std::optional<std::size_t> axis;
-        std::optional<std::size_t> effect;
+        std::vector<bool> effects;
+        std::size_t count = 0;
         /** 見えた点の数 ÷ 見えうる点の数。 */
         double coverage = 0;
     };
@@ -278,11 +282,11 @@ private:
     /**
      * 限られた見え方での答え。式は answer() のまま、見えた分だけを渡す。
      * 読んでいない人: 何も渡さない。1 点だけの人: 自分に効く大きさに比例して選んだ 1 点 (動く軸か副作用) だけを渡す。
+     * 中身を読んだ人: 頭に置ける数まで、自分に効く順に渡す。
      */
     Answer limited_answer(const Respondent& r, std::size_t p, SurveyRng& rng, SurveyRng& view_rng) const {
         const auto& policy = plan_.policies[p];
         const double pick = view_rng.unit(), slip = view_rng.unit();
-        if (r.view == ViewLevel::full) return answer(r, policy.levels, p, rng);
 
         // 見えうる点と、その人にとっての大きさ (全部読んだときの効用への寄与)。
         double change = 0;
@@ -299,12 +303,18 @@ private:
             if (!effect.segmentId.empty() && effect.segmentId != plan_.segments[r.segment].id) continue;
             items.push_back({ReasonKind::side_effect, e, se_blend * model_.sideEffectScale * effect.strength});
         }
+        const auto capacity = static_cast<std::size_t>(std::max(1, r.capacity));
+        if (r.view == ViewLevel::full && items.size() <= capacity) return answer(r, policy.levels, p, rng);
 
-        Seen seen;
-        std::vector<double> levels;
-        for (const auto& axis : plan_.axes) levels.push_back(axis.statusQuo);
+        std::vector<Reason> kept;
         std::optional<Reason> focus;
-        if (r.view == ViewLevel::glance && !items.empty()) {
+        bool flipped = false;
+        if (r.view == ViewLevel::full) {
+            // 中身を読んでも、頭に置けるのは容量まで。自分に効く順に残す。
+            kept = items;
+            std::ranges::stable_sort(kept, [](const Reason& x, const Reason& y) { return x.amount > y.amount; });
+            kept.resize(capacity);
+        } else if (r.view == ViewLevel::glance && !items.empty()) {
             // 自分に関係の薄い点も、少しは目に入る。
             constexpr double kFloor = 0.05;
             double total = 0;
@@ -316,20 +326,29 @@ private:
                 if (left < 0) break;
             }
             focus = items[at];
-            seen.coverage = 1.0 / static_cast<double>(items.size());
-            if (focus->kind == ReasonKind::axis) {
-                const std::size_t a = focus->index;
-                const double moved = policy.levels[a] - plan_.axes[a].statusQuo;
-                // 読み違い: 向きを逆に受け取る。
-                levels[a] = std::clamp(plan_.axes[a].statusQuo + (slip < model_.view.misread ? -moved : moved), -1.0, 1.0);
-                seen.axis = a;
-            } else {
-                seen.effect = focus->index;
+            kept.push_back(items[at]);
+            // 読み違い: 軸の向きを逆に受け取る。
+            flipped = focus->kind == ReasonKind::axis && slip < model_.view.misread;
+        }
+
+        Seen seen;
+        seen.effects.assign(policy.sideEffects.size(), false);
+        seen.count = kept.size();
+        seen.coverage = items.empty() ? 0.0 : static_cast<double>(kept.size()) / static_cast<double>(items.size());
+        std::vector<double> levels;
+        for (const auto& axis : plan_.axes) levels.push_back(axis.statusQuo);
+        for (const auto& item : kept) {
+            if (item.kind == ReasonKind::side_effect) {
+                seen.effects[item.index] = true;
+                continue;
             }
+            const double moved = policy.levels[item.index] - plan_.axes[item.index].statusQuo;
+            levels[item.index] = std::clamp(plan_.axes[item.index].statusQuo + (flipped ? -moved : moved), -1.0, 1.0);
         }
         auto out = answer(r, std::move(levels), p, rng, &seen);
         out.levels = policy.levels;
         out.focus = focus;
+        out.held = kept.size();
         return out;
     }
 
@@ -375,7 +394,7 @@ private:
             const auto& effects = plan_.policies[*policy].sideEffects;
             for (std::size_t e = 0; e < effects.size(); ++e) {
                 if (!effects[e].segmentId.empty() && effects[e].segmentId != plan_.segments[r.segment].id) continue;
-                if (seen && seen->effect != e) continue;
+                if (seen && !seen->effects[e]) continue;
                 const double scope_scale = effects[e].scope == "personal" ? rat_spared : 1.0;
                 const double se_amt = -se_blend * model_.sideEffectScale * effects[e].strength * scope_scale;
                 side_effect_rat_sum += -se_amt;
@@ -504,7 +523,7 @@ private:
 
         // 乱数は読む深さによらず 1 回引く (同じ人の、ほかの答えを変えないため)。読んでいない人の答えは揺らさない。
         const double drawn = rng.normal(0, model_.responseNoise);
-        const double noise = seen && !seen->axis && !seen->effect ? 0.0 : drawn;
+        const double noise = seen && seen->count == 0 ? 0.0 : drawn;
         out.rationalUtility = rat_util + noise;
         out.rationalLikert = to_likert(out.rationalUtility);
         out.utility = utility + noise;

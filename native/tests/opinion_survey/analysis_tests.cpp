@@ -596,6 +596,46 @@ TEST_CASE("a limited view gives each person only what they saw, with the same fo
     }
 }
 
+TEST_CASE("someone who reads it all still holds only a few points in mind") {
+    // 6 つの軸を全部動かす施策。頭に置けるのは 3〜5 点 (作業記憶の容量) なので、全部読んだ人でも一部しか足し引きしない。
+    auto plan = known_plan({{1.0, -0.8, 0.6, -0.4, 0.2, -0.1}, {0.5, 0.9, -0.7, 0.3, -0.2, 0.1}});
+    plan.policies[0].levels = {1, 1, 1, 1, 1, 1};
+    plan.policies[1].levels = {1, 1, 1, 0, 0, 0};  // 3 点なら、だれの頭にも収まる
+    ModelParams model;
+    const auto everyone_reads = run_survey(plan, {}, model, 2000, 2, 13);
+    model.view.enabled = true;
+    const auto limited = run_survey(plan, {}, model, 2000, 2, 13);
+
+    std::array<int, 6> capacity{};
+    int full = 0;
+    for (std::size_t i = 0; i < limited.size(); ++i) {
+        const auto& r = limited[i];
+        CHECK(r.capacity >= 3 && r.capacity <= 5);
+        if (r.capacity < 3 || r.capacity > 5) continue;
+        capacity[static_cast<std::size_t>(r.capacity)] += 1;
+        if (r.view != ViewLevel::full) continue;
+        full += 1;
+        CHECK(r.answers[0].held.has_value());
+        CHECK_EQ(r.answers[0].held.value_or(0), static_cast<std::size_t>(r.capacity));
+        CHECK(!r.answers[0].focus);
+        CHECK(r.answers[0].levels == plan.policies[0].levels);
+        // 収まる施策は、全員が読む計算と同じ答え。
+        CHECK(!r.answers[1].held);
+        CHECK_EQ(r.answers[1].likert, everyone_reads[i].answers[1].likert);
+    }
+    CHECK(full > 300);
+    const double n = static_cast<double>(limited.size());
+    CHECK(std::abs(capacity[3] / n - 0.25) < 0.04);
+    CHECK(std::abs(capacity[4] / n - 0.50) < 0.04);
+    CHECK(std::abs(capacity[5] / n - 0.25) < 0.04);
+
+    // 容量を広げれば、全部読んだ人は全員が読む計算と同じ答えに戻る。
+    model.view.capacityMin = model.view.capacityMax = 6;
+    const auto roomy = run_survey(plan, {}, model, 2000, 2, 13);
+    for (std::size_t i = 0; i < roomy.size(); ++i)
+        if (roomy[i].view == ViewLevel::full) CHECK_EQ(roomy[i].answers[0].likert, everyone_reads[i].answers[0].likert);
+}
+
 TEST_CASE("what is not seen is filled in by the mood of the moment, and only for those who did not read it all") {
     const auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
     ModelParams model;

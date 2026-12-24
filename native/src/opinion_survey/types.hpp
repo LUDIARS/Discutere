@@ -173,10 +173,20 @@ enum class ViewLevel { none, glance, full };
  */
 struct LimitedView {
     bool enabled = false;
-    /** 読んでいない人の割合。賛否は気分だけで決まる。 */
+    /** 読んでいない人の割合。賛否は気分だけで決まる。作業値。 */
     double noneShare = 0.30;
-    /** 全部読んだ人の割合。残りは、目についた 1 点だけで答える。 */
+    /**
+     * 中身を読んだ人の割合。残りは、目についた 1 点だけで答える。
+     * ニュースの共有の約 75% は記事を開かずに行われていた (Sundar ら 2025, Nature Human Behaviour 9:156-168) ので、読む人は多くて 25% と置く。
+     */
     double fullShare = 0.25;
+    /**
+     * 中身を読んだ人が、一度に頭に置ける点の数の下限と上限。作業記憶の容量は平均約 4 チャンク、3〜5 の範囲
+     * (Cowan 2001, Behavioral and Brain Sciences 24:87-114; Cowan 2010, Current Directions in Psychological Science 19:51-57)。
+     * 人ごとに 下限・中央・上限 を 1:2:1 で割り当てる (この配分は作業値)。点がこれより多い施策では、自分に効く順に残す。
+     */
+    int capacityMin = 3;
+    int capacityMax = 5;
     /** 1 点だけ読んだ人が、その軸の向きを逆に読む率。 */
     double misread = 0.05;
     /** 見えていない部分を、そのときの気分 (直近の体験) で埋める強さ。全部読んだ人には効かない。 */
@@ -303,6 +313,8 @@ struct Answer {
     Reason top;
     /** 1 点だけ読んだ人が見た点 (軸か副作用)。全部読んだ人・読んでいない人は nullopt。 */
     std::optional<Reason> focus;
+    /** 頭に置いた点の数。限られた見え方を入れないとき、点が容量に収まったときは nullopt (全部)。 */
+    std::optional<std::size_t> held;
 };
 
 struct Respondent {
@@ -317,6 +329,8 @@ struct Respondent {
     double sampleWeight = 1.0;
     /** 施策をどこまで読んだか (限られた見え方を入れないときは全員 full)。 */
     ViewLevel view = ViewLevel::full;
+    /** 一度に頭に置ける点の数 (限られた見え方を入れないときは 0 = 限りなし)。 */
+    int capacity = 0;
     /** 答える人の軸の値。 */
     std::vector<double> traits;
     /** 施策の軸ごとの好み。 */

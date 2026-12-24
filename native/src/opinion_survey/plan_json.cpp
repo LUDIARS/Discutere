@@ -458,7 +458,8 @@ Json result_to_json(const SurveyResult& result) {
                             {"focus", focus}});
         }
         limited = {{"assumed", {{"none", v.assumed.noneShare}, {"full", v.assumed.fullShare}, {"misread", v.assumed.misread},
-                                {"stateFill", v.assumed.stateFill}}},
+                                {"stateFill", v.assumed.stateFill}, {"capacityMin", v.assumed.capacityMin}, {"capacityMax", v.assumed.capacityMax},
+                                {"mostReaders", LIMITED_VIEW_MOST_READERS}}},
                    {"shares", {{"none", v.noneShare}, {"glance", v.glanceShare}, {"full", v.fullShare}}},
                    {"answersChanged", v.answersChanged},
                    {"rankChanged", v.rankChanged},

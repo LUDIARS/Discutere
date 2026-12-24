@@ -159,6 +159,9 @@ struct FitSummary {
  * 「全員が全部読むわけではない」としたときの試算 (spec §4.1)。
  * 本番の計算は変えず、同じ人たちの読む深さだけを限って比べる。割合は作業値なので、読む人を少なく / 多く置いた場合も回す。
  */
+/** 読む人を多く置いた場合の、中身を読む人の割合。 */
+inline constexpr double LIMITED_VIEW_MOST_READERS = 0.41;
+
 struct LimitedViewPolicy {
     /** 賛成 - 反対 の変化。mid = 既定の割合、lo..hi = 読む人を少なく / 多く置いた場合まで含めた範囲。 */
     Interval netChange;

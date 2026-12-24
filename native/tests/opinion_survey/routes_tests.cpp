@@ -148,6 +148,14 @@ TEST_CASE("plan, edit, analyze, export") {
         CHECK(p["focus"]["share"].get<double>() > 0);
     }
     CHECK(str::contains(report.body, "## 全員が全部読むわけではないとしたら (試算)"));
+    // 借りた値は、出どころと「この調査の遊び手とは照合していない」ことを一緒に出す。
+    CHECK_EQ(json_number(limited["assumed"], "capacityMin"), 3.0);
+    CHECK_EQ(json_number(limited["assumed"], "capacityMax"), 5.0);
+    CHECK_EQ(json_number(limited["assumed"], "mostReaders"), 0.41);
+    CHECK(str::contains(report.body, "頭に置ける 3〜5 点まで"));
+    CHECK(str::contains(report.body, "Cowan 2001"));
+    CHECK(str::contains(report.body, "Sundar ら 2025"));
+    CHECK(str::contains(report.body, "この調査の遊び手と照合していない"));
     CHECK(report.body.find("## 全員が全部読むわけではないとしたら") > report.body.find("## この結果を決めているもの"));
     const auto samples = call_of("reactions").prompt;
     CHECK(str::contains(samples, "# 実際の感想"));

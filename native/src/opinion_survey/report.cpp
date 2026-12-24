@@ -316,8 +316,14 @@ std::string survey_report(const std::string& topic, const Json& result) {
         out += "\n## 全員が全部読むわけではないとしたら (試算)\n\n"
                "上の計算は、全員が施策の中身を全部読んで答えたものとしている。ここでは同じ人たちについて、読んでいない人 (" +
                pct(json_number(assumed, "none")) + ") は気分だけで、全部読んだ人 (" + pct(json_number(assumed, "full")) +
-               ") は今までどおり、残りは目についた 1 点だけで答えたとして計算し直した。熱量の高い人ほど読むと置いている。"
-               "割合は作業値で、実際の数字と照合していない。括弧は、読む人をもっと少なく・多く置いた場合まで含めた範囲。\n\n"
+               ") は頭に置ける " + js_number_to_string(json_number(assumed, "capacityMin", 3)) + "〜" +
+               js_number_to_string(json_number(assumed, "capacityMax", 5)) +
+               " 点までで、残りは目についた 1 点だけで答えたとして計算し直した。熱量の高い人ほど読むと置いている。"
+               "括弧は、読む人をもっと少なく・多く置いた場合まで含めた範囲。\n\n"
+               "借りた値: 中身を読む人の割合は、ニュースの共有の約 75% が記事を開かずに行われたという調査 (Sundar ら 2025) と、"
+               "共有されたリンクの 59% が開かれなかったという調査 (Gabielkov ら 2016) から、" + pct(json_number(assumed, "full")) + " と " +
+               pct(json_number(assumed, "mostReaders", 0.41)) + " (多く置いた場合)。頭に置ける点の数は作業記憶の容量 (Cowan 2001)。"
+               "どれもゲームの告知で測った値ではなく、この調査の遊び手と照合していない。読んでいない人の割合は作業値。\n\n"
                "できた回答者では、読んでいない " + pct(json_number(shares, "none")) + " / 1 点だけ " + pct(json_number(shares, "glance")) +
                " / 全部 " + pct(json_number(shares, "full")) + "。答えの側が変わった人は " + pct(json_number(view, "answersChanged")) + "。" +
                (json_bool(view, "rankChanged") ? "**施策の並びが入れ替わる。** 並びは、どこまで読まれるかに左右される。"

@@ -349,10 +349,11 @@ LimitedViewResult what_if_limited(const Plan& plan, const Population& population
     out.policies.resize(count);
 
     // 既定の割合、読む人が少ない場合、多い場合。乱数の系列は同じなので、多い場合に読む人は少ない場合に読む人を含む。
+    // 多い場合の「中身を読む人」は 41%: 共有されたリンクの 59% は一度も開かれていなかった (Gabielkov ら 2016, ACM SIGMETRICS)。
     const double none = std::clamp(out.assumed.noneShare, 0.0, 1.0), full = std::clamp(out.assumed.fullShare, 0.0, 1.0 - none);
     const std::array<std::pair<double, double>, 3> settings{{{none, full},
                                                               {std::min(0.9, none + 0.15), std::max(0.05, full - 0.10)},
-                                                              {std::max(0.05, none - 0.15), std::min(0.9, full + 0.15)}}};
+                                                              {std::max(0.05, none - 0.15), std::max(full, LIMITED_VIEW_MOST_READERS)}}};
     for (std::size_t k = 0; k < settings.size(); ++k) {
         ModelParams model = options.model;
         model.view = out.assumed;
