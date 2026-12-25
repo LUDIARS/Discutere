@@ -655,6 +655,35 @@ TEST_CASE("what is not seen is filled in by the mood of the moment, and only for
     CHECK(leaning > 20);
 }
 
+TEST_CASE("the cost of change counts only what was seen, once, and still grows with attachment") {
+    // 個人差と揺れを消し、軸の好みを 0 にすると、効用は変化の手間だけになる。軸 2 本を両方 1 動かす施策。
+    const auto person = [](double attachment, double none, double full) {
+        auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+        plan.policies[0].levels = {1.0, 1.0};
+        for (auto& segment : plan.segments) segment.profile = flat_profile(0, 0, attachment);
+        for (auto& row : plan.rules)
+            for (auto& cell : row) cell.spread = 0;
+        ModelParams model;
+        model.traitNoise = model.responseNoise = 0;
+        model.view.enabled = none >= 0;
+        if (model.view.enabled) {
+            model.view.noneShare = none;
+            model.view.fullShare = full;
+        }
+        return run_survey(plan, {}, model, 2, 0, 107)[0];
+    };
+    const auto near = [](double got, double want) { return std::abs(got - want) < 1e-9; };
+    for (const double attachment : {-0.8, 0.8}) {
+        const double cost = -0.35 * ModelParams{}.changeCost * (1.0 + attachment);
+        CHECK(near(person(attachment, -1, 0).answers[0].utility, cost));  // 限られた見え方を切った計算
+        const auto full = person(attachment, 0, 1), glance = person(attachment, 0, 0), none = person(attachment, 1, 0);
+        CHECK(full.view == ViewLevel::full && glance.view == ViewLevel::glance && none.view == ViewLevel::none);
+        CHECK(near(full.answers[0].utility, cost));            // 全部読んだ人は、切った計算と同じ
+        CHECK(near(glance.answers[0].utility, cost * 0.5));    // 2 点のうち 1 点を見た人は、その 1 点分だけ
+        CHECK(near(none.answers[0].utility, 0.0));             // 読んでいない人は、変わると知らないので手間も無い
+    }
+}
+
 TEST_CASE("the what-if on reading depth leaves the main result alone and reports the difference") {
     // 全員が望む変更。読んでいない人が「どちらでもない」に回るので、賛成 - 反対 は下がる。
     const auto plan = known_plan({{1.4, 0.0}, {1.4, 0.0}});
@@ -692,6 +721,55 @@ TEST_CASE("symmetric side effects no longer sink a widely wanted change under on
     const double v22_net = v22.policies[0].support.mid - v22.policies[0].against.mid;
     CHECK(v22_net > legacy_net + 0.20);
     CHECK(v22_net > 0.25);
+}
+
+TEST_CASE("attachment to how things are makes a change cost more, by exactly the documented amount") {
+    // 個人差と揺れを消し、軸の好みを 0 にすると、効用は変化の手間だけになる (軸 2 本のうち 1 本を 1 動かす → 平均の変化量 0.5)。
+    const auto utility = [](double attachment, bool symmetric, bool behavioral) {
+        auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+        for (auto& segment : plan.segments) segment.profile = flat_profile(0, 0, attachment);
+        for (auto& row : plan.rules)
+            for (auto& cell : row) cell.spread = 0;
+        ModelParams model;
+        model.traitNoise = model.responseNoise = 0;
+        model.symmetricSideEffects = symmetric;
+        model.behavioralModel = behavioral;
+        return run_survey(plan, {}, model, 2, 0, 107)[0].answers[0];
+    };
+    const double unit = ModelParams{}.changeCost * 0.5;
+    const auto near = [](double got, double want) { return std::abs(got - want) < 1e-9; };
+    // 既定の設定: 0.35 × (1 + 愛着)。
+    CHECK(near(utility(0.8, true, false).utility, -0.35 * 1.8 * unit));
+    CHECK(near(utility(-0.8, true, false).utility, -0.35 * 0.2 * unit));
+    // v2.1 の計算: 1 + 愛着 をそのまま。
+    CHECK(near(utility(0.8, false, false).utility, -1.8 * unit));
+    // 行動の層: 変化を嫌う人の合計は 0.35 + 0.45 × 愛着。基準の側は、層を切った計算と同じ。
+    CHECK(near(utility(0.8, true, true).utility, -(0.35 + 0.45 * 0.8) * unit));
+    CHECK(near(utility(0.8, true, true).rationalUtility, utility(0.8, true, false).utility));
+    CHECK(near(utility(-0.8, true, true).utility, utility(-0.8, true, false).utility));
+}
+
+TEST_CASE("the whole answer moves with attachment under the default settings") {
+    const auto net_with = [](double attachment) {
+        auto p = known_plan({{0.7, 0.0}, {0.7, 0.0}});
+        for (auto& s : p.segments) s.profile = flat_profile(0, 0, attachment);
+        const auto x = analyze(p, 107);
+        CHECK(x.symmetricSideEffects && !x.behavioralModel);
+        return x.policies[0].support.mid - x.policies[0].against.mid;
+    };
+    CHECK(net_with(0.8) < net_with(-0.8) - 0.04);
+}
+
+TEST_CASE("equally attached people get no inequity penalty from the cost of change alone") {
+    // 不公平感の基準 (層の平均) と個人の効用が、同じ変化の手間を数えていること。
+    // 層に差が無いので、愛着を変えても、不公平感の大きさは個人のばらつきの分から離れない。
+    const auto inequity_with = [](double attachment) {
+        auto p = known_plan({{0.7, 0.0}, {0.7, 0.0}});
+        for (auto& s : p.segments) s.profile = flat_profile(0, 0, attachment);
+        p.policies[0].behavioral.inequityTrigger = 0.9;
+        return analyze(p, 108, with_behavior).policies[0].biasBreakdown.inequity;
+    };
+    CHECK(std::abs(inequity_with(0.8) - inequity_with(-0.8)) < 0.01);
 }
 
 DI_TEST_MAIN()

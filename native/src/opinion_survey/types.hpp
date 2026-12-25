@@ -11,7 +11,7 @@
 namespace di::opinion_survey {
 
 /** 結果に残す計算の版。式・既定値を変えたら上げる。 */
-inline constexpr const char* ENGINE_VERSION = "di2-2026-12-24.3";
+inline constexpr const char* ENGINE_VERSION = "di2-2026-12-25.2";
 
 /** モンテカルロ標本誤差が飽和する固定母集団サイズ (確かさの区間は人数ではなく前提を揺らしたやり直しから出す)。 */
 inline constexpr int SINGLE_MARKET_RESPONDENTS = 600;       // 単一試行の標本誤差上限 ±4.0%、最小層 5% で 30 人確保
@@ -227,7 +227,7 @@ struct ModelParams {
     bool symmetricSideEffects = true;
     /**
      * 行動経済学レイヤーを有効にするか (false で対称な合理的ベースラインのみ)。
-     * 既定は false。実際の投票・調査との照合がまだ無く、副作用との二重計上も整理できていないため、実験のときだけ true にする
+     * 既定は false。採点では入れると外れが増え (symmetric-scoring-2026-12-25.md)、副作用との二重計上も整理できていないため、実験のときだけ true にする
      * (spec/plan/2026-12-24-di2-v22-behavioral-engine-design.md §8)。
      */
     bool behavioralModel = false;

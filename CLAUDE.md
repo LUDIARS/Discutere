@@ -282,7 +282,7 @@ env)。`discutere.config.example.json` 参照。詳細は `docs/ws-gateway-confi
   (計算部は JSON・DB・LLM に依存しない)。答える人の軸の表は `respondent_axes.hpp`。設定 `opinionSurvey`。
   **出そうな反応 (2026-12-24、DESIGN.md §7.4)**: 分析の最後に、施策の名前・変わるところ・選べるかだけを見せて、告知のあとに出そうな反応を
   LLM に型を与えずに書かせる (`reactions.hpp`、`Elicitor::ask_reactions`、DI-OS-13)。人数は言葉で出し、声の大きい人だけの向きと分けて読む。
-  向きを決める材料にはしない。副作用は軸と同じ尺度で数える (`symmetricSideEffects` 既定 true、実際の数字とは未照合)。
+  向きを決める材料にはしない。副作用は軸と同じ尺度で数える (`symmetricSideEffects` 既定 true。採点は `symmetric-scoring-2026-12-25.md`、水準は出さない)。
   行動経済学の層 (`behavioralModel`) は実験用で既定 false (`spec/plan/2026-12-24-di2-v22-behavioral-engine-design.md` §8)。
   **限られた見え方 (2026-12-24、DESIGN.md §4.1、DI-OS-15)**: 不完全さは偏りの式を足さず、同じ回答の式に「その人に見えた分」だけを渡して作る
   (読んでいない / 1 点だけ / 中身を読んだ。見えていない部分は直近の体験の気分で埋める)。測られた人間の限界があるものは作業値を置かず
