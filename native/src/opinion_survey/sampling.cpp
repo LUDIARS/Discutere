@@ -11,6 +11,11 @@
 namespace di::opinion_survey {
 namespace {
 
+/** 対称の計算で、変化の手間に掛ける倍率 (v2.1 の大きさに対して)。 */
+constexpr double SYMMETRIC_CHANGE_SCALE = 0.35;
+/** 行動の層を入れたときの、変化を嫌う人の抵抗の倍率 (対称の計算が数えた分を含む)。 */
+constexpr double BEHAVIORAL_RESIST_SCALE = 0.45;
+
 bool in_range(double value, double lo, double hi) { return std::isfinite(value) && value >= lo && value <= hi; }
 
 template <class T>
@@ -121,8 +126,7 @@ public:
                 }
                 // answer() の rat_own と同じ基準にする (変化の手間を入れる)。抜くと、全員が「いちばん得をする層より不利」になる。
                 const double avg_change = change / static_cast<double>(plan_.axes.size());
-                const double resist = std::max(0.0, 1.0 + trait_effect(seg.profile, &RespondentAxis::onChange));
-                u += model_.symmetricSideEffects ? -0.35 * model_.changeCost * avg_change : -model_.changeCost * resist * avg_change;
+                u += change_cost(trait_effect(seg.profile, &RespondentAxis::onChange), avg_change);
                 if (u < 0.0) u *= spared;
                 for (const auto& ef : pol.sideEffects) {
                     if (!ef.segmentId.empty() && ef.segmentId != seg.id) continue;
@@ -234,6 +238,16 @@ private:
 
     static double cpt_power(double x, double alpha) { return x > 0.0 ? std::pow(x, alpha) : 0.0; }
 
+    /**
+     * 変化の手間 (0 以下)。人ごとの抵抗 (現状への愛着ほど大きい) を必ず掛ける。愛着は賛否にここからしか効かないので、
+     * 抜くと愛着の違いが答えから消える。symmetricSideEffects=false は v2.1 の大きさのまま。
+     */
+    double change_cost(double change_trait, double avg_change) const {
+        const double resist = std::max(0.0, 1.0 + change_trait);
+        return model_.symmetricSideEffects ? -SYMMETRIC_CHANGE_SCALE * model_.changeCost * resist * avg_change
+                                           : -model_.changeCost * resist * avg_change;
+    }
+
     Answer answer(const Respondent& r, std::vector<double> levels, std::optional<std::size_t> policy, SurveyRng& rng) const {
         Answer out;
         out.policy = policy;
@@ -256,13 +270,13 @@ private:
 
         // 1. 対称な合理的ベースライン (U_rat)
         const double change_trait = trait_effect(r.traits, &RespondentAxis::onChange);
-        const double resist = std::max(0.0, 1.0 + change_trait);
-        // symmetricSideEffects=true では客観切替コストと主観的現状維持バイアスを分離し、
         // behavioralModel=false の単独実行と behavioralModel=true 内の rationalUtility を厳密一致させる。
-        const double obj_change_cost =
-            model_.symmetricSideEffects ? -0.35 * model_.changeCost * avg_change : -model_.changeCost * resist * avg_change;
+        const double obj_change_cost = change_cost(change_trait, avg_change);
+        // 行動の層では、変化を嫌う人の抵抗を上乗せする。対称の計算では基準の側で数えた分を除き、二重に引かない。
+        const double subj_scale =
+            BEHAVIORAL_RESIST_SCALE - (model_.symmetricSideEffects ? SYMMETRIC_CHANGE_SCALE : 0.0);
         const double subj_change_cost =
-            model_.behavioralModel ? -0.45 * model_.changeCost * std::max(0.0, change_trait) * avg_change : 0.0;
+            model_.behavioralModel ? -subj_scale * model_.changeCost * std::max(0.0, change_trait) * avg_change : 0.0;
         parts.push_back({ReasonKind::change, 0, obj_change_cost + subj_change_cost});
 
         const double rat_own = axis_net + obj_change_cost;
