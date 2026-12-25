@@ -284,6 +284,11 @@ env)。`discutere.config.example.json` 参照。詳細は `docs/ws-gateway-confi
   LLM に型を与えずに書かせる (`reactions.hpp`、`Elicitor::ask_reactions`、DI-OS-13)。人数は言葉で出し、声の大きい人だけの向きと分けて読む。
   向きを決める材料にはしない。副作用は軸と同じ尺度で数える (`symmetricSideEffects` 既定 true。採点は `symmetric-scoring-2026-12-25.md`、水準は出さない)。
   行動経済学の層 (`behavioralModel`) は実験用で既定 false (`spec/plan/2026-12-24-di2-v22-behavioral-engine-design.md` §8)。
+  **限られた見え方 (2026-12-24、DESIGN.md §4.1、DI-OS-15)**: 不完全さは偏りの式を足さず、同じ回答の式に「その人に見えた分」だけを渡して作る
+  (読んでいない / 1 点だけ / 中身を読んだ。見えていない部分は直近の体験の気分で埋める)。測られた人間の限界があるものは作業値を置かず
+  論文の値を使う (読む人 25% / 41%、頭に置ける点 3〜5。出どころは設計メモ §6、確かめられなかった数字は使わない)。本番の計算は変えず、「全員が全部読むわけでは
+  ないとしたら」の差を別の節に出す (`ModelParams::view`、`limitedView`)。考え方と、ほかの機能への広げ方は
+  `spec/plan/2026-12-24-imperfect-mind-design.md`。
 
 - **Web だけで議論を続ける操作 (2026-12-24)**: `/flow` に、止まった議論のやり直し (`/redo`)・再議論の下書き (`/rediscuss`)・
   HTML / まとめの保存 (`/transcript`)・ペーパーへの材料追加 (`/paper/enrich`)・開始時の「似ているゲーム」欄を置いた

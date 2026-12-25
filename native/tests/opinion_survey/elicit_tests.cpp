@@ -438,6 +438,11 @@ TEST_CASE("reactions are written freely from the policy alone and summed by head
     CHECK(std::abs(shallow.summary.againstButUse - 0.10) < 1e-9);
     CHECK(std::abs(shallow.summary.supportButIdle - 0.15) < 1e-9);
     CHECK(std::abs(shallow.summary.shares[2] - 0.45) < 1e-9);
+    // 読んだ範囲: 読んでいない 55% / 1 点だけ 30% / 全部 15%。全部読んだ人だけで見ると賛成寄り。
+    CHECK(std::abs(shallow.summary.readShares[0] - 0.55) < 1e-9);
+    CHECK(std::abs(shallow.summary.readShares[1] - 0.30) < 1e-9);
+    CHECK(shallow.summary.fullLean && *shallow.summary.fullLean == Lean::support);
+    CHECK(shallow.items[0].read == ViewLevel::none);
     CHECK(reactions[1].summary.lean == Lean::against);
     CHECK(reactions[2].summary.lean == Lean::against);
 
@@ -479,28 +484,32 @@ TEST_CASE("reactions that cannot be counted are asked again once, then given up"
     refused("share が 0 以上の数ではありません", [](Json& r) { r[0]["items"][0]["share"] = -5; });
     refused("stance が -2..2 の整数ではありません", [](Json& r) { r[0]["items"][0]["stance"] = 0.5; });
     refused("stance が -2..2 の整数ではありません", [](Json& r) { r[0]["items"][0].erase("stance"); });
-    refused("loud か act が決まった語ではありません", [](Json& r) { r[0]["items"][0]["loud"] = "noisy"; });
+    refused("loud・act・read が決まった語ではありません", [](Json& r) { r[0]["items"][0]["loud"] = "noisy"; });
+    refused("loud・act・read が決まった語ではありません", [](Json& r) { r[0]["items"][0].erase("read"); });
     refused("一言の無い反応があります", [](Json& r) { r[0]["items"][0]["text"] = " "; });
     refused("反応は施策ごとに 5〜8 件にしてください", [](Json& r) { r[0]["items"] = Json::array({r[0]["items"][0]}); });
 }
 
 TEST_CASE("the loud few are read apart from the head count, and left unread when nobody is loud") {
     // 人数では賛成寄りだが、自分から言うのは反対の人だけ。
-    const auto mixed = summarize_reactions({{"a", "", "", 1, 70, Loudness::silent, ReactionAct::use},
-                                            {"b", "", "", -2, 20, Loudness::loud, ReactionAct::same},
-                                            {"c", "", "", 0, 10, Loudness::asked, ReactionAct::same}});
+    const auto mixed = summarize_reactions({{"a", "", "", 1, 70, Loudness::silent, ReactionAct::use, ViewLevel::none},
+                                            {"b", "", "", -2, 20, Loudness::loud, ReactionAct::same, ViewLevel::full},
+                                            {"c", "", "", 0, 10, Loudness::asked, ReactionAct::same, ViewLevel::glance}});
     CHECK(mixed.summary.lean == Lean::support);
     CHECK(mixed.summary.loudLean && *mixed.summary.loudLean == Lean::against);
+    CHECK(mixed.summary.fullLean && *mixed.summary.fullLean == Lean::against);  // 全部読んだのは反対の人だけ
     CHECK_EQ(mixed.items[0].text, std::string("a"));
     CHECK(std::abs(mixed.items[0].share - 0.7) < 1e-9);
     CHECK_EQ(std::string(share_word(mixed.summary.silentShare)), std::string("半数以上"));
     CHECK_EQ(std::string(share_word(0.05)), std::string("少ない"));
 
-    const auto quiet = summarize_reactions({{"a", "", "", 1, 50, Loudness::silent, ReactionAct::same}, {"b", "", "", -1, 50, Loudness::asked, ReactionAct::same}});
+    const auto quiet = summarize_reactions({{"a", "", "", 1, 50, Loudness::silent, ReactionAct::same, ViewLevel::none},
+                                            {"b", "", "", -1, 50, Loudness::asked, ReactionAct::same, ViewLevel::glance}});
     CHECK(!quiet.summary.loudLean);
+    CHECK(!quiet.summary.fullLean);
     CHECK(quiet.summary.lean == Lean::unclear);
     CHECK(std::abs(quiet.summary.supportButIdle - 0.5) < 1e-9);
-    CHECK_THROWS(summarize_reactions({{"a", "", "", 1, 0, Loudness::silent, ReactionAct::same}}));
+    CHECK_THROWS(summarize_reactions({{"a", "", "", 1, 0, Loudness::silent, ReactionAct::same, ViewLevel::none}}));
 }
 
 DI_TEST_MAIN()

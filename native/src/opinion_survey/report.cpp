@@ -134,16 +134,18 @@ std::string survey_report(const std::string& topic, const Json& result) {
         for (const auto& p : json_array(reactions, "policies")) {
             out += "\n### " + cell(labels[json_string(p, "id")]) + "\n\n人数で見た向きは「" + json_string(p, "leanLabel") + "」";
             if (const auto loud = json_opt_string(p, "loudLeanLabel")) out += "、自分から言う人だけで見ると「" + *loud + "」";
+            if (const auto full = json_opt_string(p, "fullLeanLabel")) out += "、全部読んだ人だけで見ると「" + *full + "」";
             out += "。自分からは言わない人は" + json_string(p, "silentLabel") + "。";
+            if (const auto unread = json_opt_string(p, "unreadLabel")) out += "中身を読んでいない人は" + *unread + "。";
             if (json_number(p, "againstButUse") >= 0.05) out += "反対と言いながら使う人がいる。";
             if (json_number(p, "supportButIdle") >= 0.05) out += "賛成と言うが使わない人がいる。";
             if (json_bool(p, "conflictsWithDirect"))
                 out += "**上の「施策への賛否」と向きが逆。** 同じ LLM でも聞き方で向きが変わっているので、この施策の向きは当てにしない。";
-            out += "\n\n| 一言 | どんな人 | 何に反応 | 賛否 | 人数 | 声 | 実際は |\n|---|---|---|---|---|---|---|\n";
+            out += "\n\n| 一言 | どんな人 | 何に反応 | 賛否 | 人数 | 声 | 実際は | 読んだ範囲 |\n|---|---|---|---|---|---|---|---|\n";
             for (const auto& r : json_array(p, "items"))
                 out += "| " + cell(json_string(r, "text")) + " | " + cell(json_string(r, "who")) + " | " + cell(json_string(r, "about")) + " | " +
                        json_string(r, "stanceLabel") + " | " + json_string(r, "shareLabel") + " | " + json_string(r, "loudLabel") + " | " +
-                       json_string(r, "actLabel") + " |\n";
+                       json_string(r, "actLabel") + " | " + json_opt_string(r, "readLabel").value_or("—") + " |\n";
         }
     }
 
@@ -304,6 +306,40 @@ std::string survey_report(const std::string& topic, const Json& result) {
         for (const auto& v : json_array(a, "netChange"))
             if (std::abs(v.get<double>()) > std::abs(largest)) largest = v.get<double>();
         out += "- **" + json_string(a, "label") + ":** " + points(largest) + "、答えが変わった人 " + pct(json_number(a, "answersChanged")) + "\n";
+    }
+
+    if (const auto& view = json_object(result, "limitedView"); !view.empty()) {
+        const auto& assumed = json_object(view, "assumed");
+        const auto& shares = json_object(view, "shares");
+        std::map<std::string, std::string> labels;
+        for (const auto& p : policies) labels[json_string(p, "id")] = json_string(p, "label");
+        out += "\n## 全員が全部読むわけではないとしたら (試算)\n\n"
+               "上の計算は、全員が施策の中身を全部読んで答えたものとしている。ここでは同じ人たちについて、読んでいない人 (" +
+               pct(json_number(assumed, "none")) + ") は気分だけで、全部読んだ人 (" + pct(json_number(assumed, "full")) +
+               ") は頭に置ける " + js_number_to_string(json_number(assumed, "capacityMin", 3)) + "〜" +
+               js_number_to_string(json_number(assumed, "capacityMax", 5)) +
+               " 点までで、残りは目についた 1 点だけで答えたとして計算し直した。熱量の高い人ほど読むと置いている。"
+               "括弧は、読む人をもっと少なく・多く置いた場合まで含めた範囲。\n\n"
+               "借りた値: 中身を読む人の割合は、ニュースの共有の約 75% が記事を開かずに行われたという調査 (Sundar ら 2025) と、"
+               "共有されたリンクの 59% が開かれなかったという調査 (Gabielkov ら 2016) から、" + pct(json_number(assumed, "full")) + " と " +
+               pct(json_number(assumed, "mostReaders", 0.41)) + " (多く置いた場合)。頭に置ける点の数は作業記憶の容量 (Cowan 2001)。"
+               "どれもゲームの告知で測った値ではなく、この調査の遊び手と照合していない。読んでいない人の割合は作業値。\n\n"
+               "できた回答者では、読んでいない " + pct(json_number(shares, "none")) + " / 1 点だけ " + pct(json_number(shares, "glance")) +
+               " / 全部 " + pct(json_number(shares, "full")) + "。答えの側が変わった人は " + pct(json_number(view, "answersChanged")) + "。" +
+               (json_bool(view, "rankChanged") ? "**施策の並びが入れ替わる。** 並びは、どこまで読まれるかに左右される。"
+                                               : "施策の並びは、読む人の割合を変えても入れ替わらない。") +
+               "\n\n| 施策 | 賛成 - 反対 の動き | 「どちらでもない」の動き | 並び | 1 点だけ読む人がいちばん見る点 |\n|---|---|---|---|---|\n";
+        for (const auto& p : json_array(view, "policies")) {
+            const auto& focus = json_object(p, "focus");
+            const int rank = static_cast<int>(json_number(p, "rank")), limited = static_cast<int>(json_number(p, "rankLimited"));
+            out += "| " + cell(labels[json_string(p, "id")]) + " | " + range(json_object(p, "netChange"), true) + " | " +
+                   points(json_number(p, "neutralChange")) + " | " +
+                   (rank == limited ? std::to_string(rank) + " 位のまま" : std::to_string(rank) + " 位 → " + std::to_string(limited) + " 位") + " | " +
+                   (focus.empty() ? std::string("—")
+                                  : cell(json_string(focus, "label")) + (json_string(focus, "kind") == "side_effect" ? " (副作用)" : "") + "、" +
+                                        pct(json_number(focus, "share"))) +
+                   " |\n";
+        }
     }
 
     out += "\n## 限界\n\n- 答えたのは擬似人格で、実在の遊び手ではない。賛否の向きは LLM の見積もり、違いや動きは「この前提ならこうなる」という読み方をする。\n"

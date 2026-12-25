@@ -437,8 +437,37 @@ Json result_to_json(const SurveyResult& result) {
                              {"policies", std::move(mpolicies)}});
     }
 
+    // 全員が全部読むわけではないとしたときの試算。本番が限られた見え方の計算なら null (差は ablations に出る)。
+    Json limited = nullptr;
+    if (result.limitedView) {
+        const auto& v = *result.limitedView;
+        Json rows = Json::array();
+        for (std::size_t p = 0; p < v.policies.size(); ++p) {
+            const auto& row = v.policies[p];
+            Json focus = nullptr;
+            if (row.focus)
+                focus = {{"kind", row.focus->kind == ReasonKind::axis ? "axis" : "side_effect"},
+                         {"label", row.focus->kind == ReasonKind::axis ? plan.axes[row.focus->index].label
+                                                                       : plan.policies[p].sideEffects[row.focus->index].label},
+                         {"share", row.focusShare}};
+            rows.push_back({{"id", plan.policies[p].id},
+                            {"netChange", interval_json(row.netChange)},
+                            {"neutralChange", row.neutralChange},
+                            {"rank", row.rank},
+                            {"rankLimited", row.rankLimited},
+                            {"focus", focus}});
+        }
+        limited = {{"assumed", {{"none", v.assumed.noneShare}, {"full", v.assumed.fullShare}, {"misread", v.assumed.misread},
+                                {"stateFill", v.assumed.stateFill}, {"capacityMin", v.assumed.capacityMin}, {"capacityMax", v.assumed.capacityMax},
+                                {"mostReaders", LIMITED_VIEW_MOST_READERS}}},
+                   {"shares", {{"none", v.noneShare}, {"glance", v.glanceShare}, {"full", v.fullShare}}},
+                   {"answersChanged", v.answersChanged},
+                   {"rankChanged", v.rankChanged},
+                   {"policies", rows}};
+    }
     return Json{{"engineVersion", ENGINE_VERSION},
                 {"model", {{"symmetricSideEffects", result.symmetricSideEffects}, {"behavioralModel", result.behavioralModel}}},
+                {"limitedView", limited},
                 {"respondents", result.panel.size()},
                 {"satisfied", interval_json(result.satisfied)},
                 {"policies", policies},

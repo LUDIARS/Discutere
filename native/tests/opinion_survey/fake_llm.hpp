@@ -50,26 +50,27 @@ inline Json split_json() {
 
 /**
  * 出そうな反応。順番は案と変えてある。人数で見ると 浅く = はっきりしない (+15) / 引き継ぎ = 反対寄り (-30) / 深く = 反対寄り (-40)。
- * 浅くは、自分から言う人だけで見ると賛成寄り。反対だが使う人 10%、賛成だが使わない人 15%、自分からは言わない人 60%。
+ * 浅くは、自分から言う人だけで見ると賛成寄り。反対だが使う人 10%、賛成だが使わない人 15%、自分からは言わない人 60%、
+ * 中身を読んでいない人 55%、全部読んだ人 15% (賛成寄り)。
  */
 inline Json reactions_json() {
     return parse_json_or_throw(R"JSON({"reactions":[
  {"id":"carryover","items":[
-  {"text":"引き継げるなら急いで引かなくなるな","who":"毎回引く人","about":"引く勢い","stance":-1,"share":40,"loud":"asked","act":"same"},
-  {"text":"どうせ次で渋くするんでしょ","who":"長く遊んでいる人","about":"運営への不信 (施策の中身ではない)","stance":-2,"share":10,"loud":"loud","act":"same"},
-  {"text":"ふーん","who":"たまに遊ぶ人","about":"関心がない","stance":0,"share":30,"loud":"silent","act":"same"},
-  {"text":"途中でやめても無駄にならないのは良い","who":"少しだけ引く人","about":"引き継ぎ","stance":1,"share":20,"loud":"silent","act":"use"}]},
+  {"text":"引き継げるなら急いで引かなくなるな","who":"毎回引く人","about":"引く勢い","stance":-1,"share":40,"loud":"asked","act":"same","read":"glance"},
+  {"text":"どうせ次で渋くするんでしょ","who":"長く遊んでいる人","about":"運営への不信 (施策の中身ではない)","stance":-2,"share":10,"loud":"loud","act":"same","read":"none"},
+  {"text":"ふーん","who":"たまに遊ぶ人","about":"関心がない","stance":0,"share":30,"loud":"silent","act":"same","read":"none"},
+  {"text":"途中でやめても無駄にならないのは良い","who":"少しだけ引く人","about":"引き継ぎ","stance":1,"share":20,"loud":"silent","act":"use","read":"full"}]},
  {"id":"shallow","items":[
-  {"text":"先月天井まで引いたのに","who":"直前に引いた人","about":"自分の出費","stance":-2,"share":10,"loud":"loud","act":"use"},
-  {"text":"やっと下がるのか、助かる","who":"少しだけ課金する人","about":"天井の回数","stance":2,"share":20,"loud":"loud","act":"use"},
-  {"text":"へえ、そうなんだ","who":"たまに遊ぶ人","about":"告知を流し読み","stance":0,"share":45,"loud":"silent","act":"same"},
-  {"text":"どうせまた渋くなるでしょ","who":"長く遊んでいる人","about":"運営への不信 (施策の中身ではない)","stance":-1,"share":10,"loud":"asked","act":"same"},
-  {"text":"いいと思うけど今は引かない","who":"課金しない人","about":"天井","stance":1,"share":15,"loud":"silent","act":"same"}]},
+  {"text":"先月天井まで引いたのに","who":"直前に引いた人","about":"自分の出費","stance":-2,"share":10,"loud":"loud","act":"use","read":"glance"},
+  {"text":"やっと下がるのか、助かる","who":"少しだけ課金する人","about":"天井の回数","stance":2,"share":20,"loud":"loud","act":"use","read":"glance"},
+  {"text":"へえ、そうなんだ","who":"たまに遊ぶ人","about":"告知を流し読み","stance":0,"share":45,"loud":"silent","act":"same","read":"none"},
+  {"text":"どうせまた渋くなるでしょ","who":"長く遊んでいる人","about":"運営への不信 (施策の中身ではない)","stance":-1,"share":10,"loud":"asked","act":"same","read":"none"},
+  {"text":"いいと思うけど今は引かない","who":"課金しない人","about":"天井","stance":1,"share":15,"loud":"silent","act":"same","read":"full"}]},
  {"id":"deeper","items":[
-  {"text":"さすがに無理","who":"たまに遊ぶ人","about":"負担","stance":-2,"share":30,"loud":"loud","act":"leave"},
-  {"text":"引く回数が増えるだけでは","who":"少しだけ課金する人","about":"負担","stance":-1,"share":25,"loud":"asked","act":"same"},
-  {"text":"よく分からない","who":"始めたばかりの人","about":"読んでいない","stance":0,"share":30,"loud":"silent","act":"same"},
-  {"text":"持っている価値が上がるなら歓迎","who":"すでに持っている人","about":"希少さ","stance":1,"share":15,"loud":"asked","act":"same"}]}]})JSON");
+  {"text":"さすがに無理","who":"たまに遊ぶ人","about":"負担","stance":-2,"share":30,"loud":"loud","act":"leave","read":"glance"},
+  {"text":"引く回数が増えるだけでは","who":"少しだけ課金する人","about":"負担","stance":-1,"share":25,"loud":"asked","act":"same","read":"full"},
+  {"text":"よく分からない","who":"始めたばかりの人","about":"読んでいない","stance":0,"share":30,"loud":"silent","act":"same","read":"none"},
+  {"text":"持っている価値が上がるなら歓迎","who":"すでに持っている人","about":"希少さ","stance":1,"share":15,"loud":"asked","act":"same","read":"full"}]}]})JSON");
 }
 
 class FakeLlm : public persona_engine::LLMClient {

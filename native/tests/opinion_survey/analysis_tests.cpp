@@ -548,6 +548,165 @@ TEST_CASE("v2.2 behavioral economics: sunk cost, inequity, present bias, and opt
     CHECK(opt_out_r.policies[0].against.mid > opt_in_r.policies[0].against.mid + 0.05);
 }
 
+TEST_CASE("a limited view gives each person only what they saw, with the same formula") {
+    // 軸 0 は全員が望み、軸 1 は全員が嫌う。両方を動かす案は、全部読んだ人には差し引きゼロに近い。
+    auto plan = known_plan({{1.4, -1.4}, {1.4, -1.4}});
+    plan.policies[0].levels = {1.0, 1.0};
+    ModelParams model;
+    const auto everyone_reads = run_survey(plan, {}, model, 2000, 2, 11);
+    model.view.enabled = true;
+    model.view.stateFill = 0;
+    const auto limited = run_survey(plan, {}, model, 2000, 2, 11);
+
+    std::array<double, 3> count{}, neutral{};
+    for (std::size_t i = 0; i < limited.size(); ++i) {
+        const auto& r = limited[i];
+        // 読む深さのほかは同じ人。仮の案への答え (方向の強さの材料) は変えない。
+        CHECK(r.traits == everyone_reads[i].traits);
+        CHECK(r.preference == everyone_reads[i].preference);
+        CHECK_EQ(r.answers[2].likert, everyone_reads[i].answers[2].likert);
+        CHECK(!r.answers[2].focus);
+        const auto level = static_cast<std::size_t>(r.view);
+        count[level] += 1;
+        neutral[level] += r.answers[0].likert == 3 ? 1 : 0;
+        if (r.view == ViewLevel::none) {
+            CHECK_EQ(r.answers[0].likert, 3);  // 気分で埋めなければ、読んでいない人は「どちらでもない」
+            CHECK(!r.answers[0].focus);
+        } else if (r.view == ViewLevel::full) {
+            CHECK_EQ(r.answers[0].likert, everyone_reads[i].answers[0].likert);
+        } else {
+            CHECK(r.answers[0].focus && r.answers[0].focus->kind == ReasonKind::axis);
+            CHECK(r.answers[0].levels == plan.policies[0].levels);  // 行列には施策そのものを残す
+        }
+    }
+    const double n = static_cast<double>(limited.size());
+    CHECK(std::abs(count[0] / n - 0.30) < 0.05);
+    CHECK(std::abs(count[2] / n - 0.25) < 0.05);
+    // 1 点だけ読んだ人は、見た点によって賛成と反対に割れる。全部読んだ人より「どちらでもない」が少ない。
+    CHECK(neutral[1] / count[1] < neutral[2] / count[2] - 0.15);
+
+    // 読む人を多く置くと、少ない場合に読んでいた人は読んだまま (同じ人が同じ点を見る)。
+    model.view.fullShare = 0.40;
+    model.view.noneShare = 0.15;
+    const auto more = run_survey(plan, {}, model, 2000, 2, 11);
+    for (std::size_t i = 0; i < limited.size(); ++i) {
+        CHECK(static_cast<int>(more[i].view) >= static_cast<int>(limited[i].view));
+        if (more[i].view == ViewLevel::glance && limited[i].view == ViewLevel::glance)
+            CHECK_EQ(more[i].answers[0].focus->index, limited[i].answers[0].focus->index);
+    }
+}
+
+TEST_CASE("someone who reads it all still holds only a few points in mind") {
+    // 6 つの軸を全部動かす施策。頭に置けるのは 3〜5 点 (作業記憶の容量) なので、全部読んだ人でも一部しか足し引きしない。
+    auto plan = known_plan({{1.0, -0.8, 0.6, -0.4, 0.2, -0.1}, {0.5, 0.9, -0.7, 0.3, -0.2, 0.1}});
+    plan.policies[0].levels = {1, 1, 1, 1, 1, 1};
+    plan.policies[1].levels = {1, 1, 1, 0, 0, 0};  // 3 点なら、だれの頭にも収まる
+    ModelParams model;
+    const auto everyone_reads = run_survey(plan, {}, model, 2000, 2, 13);
+    model.view.enabled = true;
+    const auto limited = run_survey(plan, {}, model, 2000, 2, 13);
+
+    std::array<int, 6> capacity{};
+    int full = 0;
+    for (std::size_t i = 0; i < limited.size(); ++i) {
+        const auto& r = limited[i];
+        CHECK(r.capacity >= 3 && r.capacity <= 5);
+        if (r.capacity < 3 || r.capacity > 5) continue;
+        capacity[static_cast<std::size_t>(r.capacity)] += 1;
+        if (r.view != ViewLevel::full) continue;
+        full += 1;
+        CHECK(r.answers[0].held.has_value());
+        CHECK_EQ(r.answers[0].held.value_or(0), static_cast<std::size_t>(r.capacity));
+        CHECK(!r.answers[0].focus);
+        CHECK(r.answers[0].levels == plan.policies[0].levels);
+        // 収まる施策は、全員が読む計算と同じ答え。
+        CHECK(!r.answers[1].held);
+        CHECK_EQ(r.answers[1].likert, everyone_reads[i].answers[1].likert);
+    }
+    CHECK(full > 300);
+    const double n = static_cast<double>(limited.size());
+    CHECK(std::abs(capacity[3] / n - 0.25) < 0.04);
+    CHECK(std::abs(capacity[4] / n - 0.50) < 0.04);
+    CHECK(std::abs(capacity[5] / n - 0.25) < 0.04);
+
+    // 容量を広げれば、全部読んだ人は全員が読む計算と同じ答えに戻る。
+    model.view.capacityMin = model.view.capacityMax = 6;
+    const auto roomy = run_survey(plan, {}, model, 2000, 2, 13);
+    for (std::size_t i = 0; i < roomy.size(); ++i)
+        if (roomy[i].view == ViewLevel::full) CHECK_EQ(roomy[i].answers[0].likert, everyone_reads[i].answers[0].likert);
+}
+
+TEST_CASE("what is not seen is filled in by the mood of the moment, and only for those who did not read it all") {
+    const auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+    ModelParams model;
+    model.view.enabled = true;
+    model.view.stateFill = 1.0;
+    const auto panel = run_survey(plan, {}, model, 2000, 0, 12);
+    int leaning = 0;
+    for (const auto& r : panel) {
+        if (r.view != ViewLevel::none) continue;
+        const int side = r.answers[0].likert >= 4 ? 1 : r.answers[0].likert <= 2 ? -1 : 0;
+        if (side == 0) continue;
+        ++leaning;
+        // 中身を読んでいない人の賛否は、直近の体験の向きと同じ。理由も気分になる。
+        CHECK(side * r.traits[EXPERIENCE_AXIS] > 0);
+        CHECK(r.answers[0].top.kind == ReasonKind::mood);
+    }
+    CHECK(leaning > 20);
+}
+
+TEST_CASE("the cost of change counts only what was seen, once, and still grows with attachment") {
+    // 個人差と揺れを消し、軸の好みを 0 にすると、効用は変化の手間だけになる。軸 2 本を両方 1 動かす施策。
+    const auto person = [](double attachment, double none, double full) {
+        auto plan = known_plan({{0.0, 0.0}, {0.0, 0.0}});
+        plan.policies[0].levels = {1.0, 1.0};
+        for (auto& segment : plan.segments) segment.profile = flat_profile(0, 0, attachment);
+        for (auto& row : plan.rules)
+            for (auto& cell : row) cell.spread = 0;
+        ModelParams model;
+        model.traitNoise = model.responseNoise = 0;
+        model.view.enabled = none >= 0;
+        if (model.view.enabled) {
+            model.view.noneShare = none;
+            model.view.fullShare = full;
+        }
+        return run_survey(plan, {}, model, 2, 0, 107)[0];
+    };
+    const auto near = [](double got, double want) { return std::abs(got - want) < 1e-9; };
+    for (const double attachment : {-0.8, 0.8}) {
+        const double cost = -0.35 * ModelParams{}.changeCost * (1.0 + attachment);
+        CHECK(near(person(attachment, -1, 0).answers[0].utility, cost));  // 限られた見え方を切った計算
+        const auto full = person(attachment, 0, 1), glance = person(attachment, 0, 0), none = person(attachment, 1, 0);
+        CHECK(full.view == ViewLevel::full && glance.view == ViewLevel::glance && none.view == ViewLevel::none);
+        CHECK(near(full.answers[0].utility, cost));            // 全部読んだ人は、切った計算と同じ
+        CHECK(near(glance.answers[0].utility, cost * 0.5));    // 2 点のうち 1 点を見た人は、その 1 点分だけ
+        CHECK(near(none.answers[0].utility, 0.0));             // 読んでいない人は、変わると知らないので手間も無い
+    }
+}
+
+TEST_CASE("the what-if on reading depth leaves the main result alone and reports the difference") {
+    // 全員が望む変更。読んでいない人が「どちらでもない」に回るので、賛成 - 反対 は下がる。
+    const auto plan = known_plan({{1.4, 0.0}, {1.4, 0.0}});
+    const auto r = analyze(plan, 110);
+    CHECK(r.limitedView.has_value());
+    const auto& view = *r.limitedView;
+    CHECK(std::abs(view.noneShare + view.glanceShare + view.fullShare - 1.0) < 1e-9);
+    CHECK(view.answersChanged > 0.1);
+    CHECK(view.policies[0].netChange.mid < -0.10);
+    CHECK(view.policies[0].neutralChange > 0.10);
+    CHECK(view.policies[0].netChange.lo <= view.policies[0].netChange.mid && view.policies[0].netChange.mid <= view.policies[0].netChange.hi);
+    CHECK(view.policies[0].netChange.hi < 0);  // 読む人を多く置いても、向きは同じ
+    CHECK(view.policies[0].focus && view.policies[0].focus->kind == ReasonKind::axis && view.policies[0].focus->index == 0);
+    CHECK_EQ(view.policies[0].rank, 1);
+    CHECK(std::ranges::none_of(r.ablations, [](const Ablation& a) { return a.id == "limited_view"; }));
+
+    // 本番を限られた見え方で計算したときは、試算の節を出さず、全員が読んだ場合との差を「決めているもの」に出す。
+    const auto limited = analyze(plan, 110, [](SurveyInput& in) { in.options.model.view.enabled = true; });
+    CHECK(!limited.limitedView);
+    CHECK(std::ranges::any_of(limited.ablations, [](const Ablation& a) { return a.id == "limited_view"; }));
+    CHECK(limited.policies[0].support.mid < r.policies[0].support.mid - 0.10);
+}
+
 // 作った案の中での性質。実際の投票・調査で反対寄りが消えたことは、ここでは確かめていない。
 TEST_CASE("symmetric side effects no longer sink a widely wanted change under one mild concern") {
     auto plan = known_plan({{1.1, 0.9}, {0.9, 0.8}});

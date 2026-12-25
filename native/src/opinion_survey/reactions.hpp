@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "opinion_survey/lean.hpp"
+#include "opinion_survey/types.hpp"
 
 namespace di::opinion_survey {
 
@@ -32,6 +33,8 @@ struct Reaction {
     double share = 0;
     Loudness loud = Loudness::asked;
     ReactionAct act = ReactionAct::same;
+    /** 施策の中身をどこまで読んだ人か。 */
+    ViewLevel read = ViewLevel::glance;
 };
 
 struct ReactionSummary {
@@ -46,6 +49,10 @@ struct ReactionSummary {
     /** 反対だが使う / 賛成だが使わない (今までどおり・減らす)。 */
     double againstButUse = 0;
     double supportButIdle = 0;
+    /** 読んでいない, 1 点だけ, 全部読んだ (合計 1)。 */
+    std::array<double, 3> readShares{};
+    /** 全部読んだ人だけで見た向き。そういう人がほとんどいなければ nullopt。 */
+    std::optional<Lean> fullLean;
 };
 
 struct PolicyReactions {
@@ -54,7 +61,11 @@ struct PolicyReactions {
     ReactionSummary summary;
 };
 
-/** 自分から言う人がこれ未満なら、その人たちだけの向きは出さない。 */
+std::string_view view_id(ViewLevel level);
+std::string_view view_label(ViewLevel level);
+std::optional<ViewLevel> view_from(std::string_view id);
+
+/** 自分から言う人 (全部読んだ人) がこれ未満なら、その人たちだけの向きは出さない。 */
 inline constexpr double LOUD_LEAN_MIN_SHARE = 0.03;
 
 /** items を人数の多い順に並べ替えて、まとめを作る。share は合計 1 に直す (合計が 0 なら std::invalid_argument)。 */
