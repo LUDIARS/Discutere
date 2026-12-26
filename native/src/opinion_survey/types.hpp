@@ -11,7 +11,7 @@
 namespace di::opinion_survey {
 
 /** 結果に残す計算の版。式・既定値を変えたら上げる。 */
-inline constexpr const char* ENGINE_VERSION = "di2-2026-12-23.2";
+inline constexpr const char* ENGINE_VERSION = "di2-2026-12-25.1";
 
 /** モンテカルロ標本誤差が飽和する固定母集団サイズ (確かさの区間は人数ではなく前提を揺らしたやり直しから出す)。 */
 inline constexpr int SINGLE_MARKET_RESPONDENTS = 600;       // 単一試行の標本誤差上限 ±4.0%、最小層 5% で 30 人確保
@@ -52,6 +52,25 @@ struct SideEffect {
     std::string scope = "external";
 };
 
+/**
+ * 施策が発火させる行動経済学トリガー (v2.2 の実験用)。すべて省略時は中立値 (0 / "auto")。
+ * ModelParams::behavioralModel が true のときだけ計算に効く。既定は false なので、設計の指示文でも聞かない。
+ */
+struct BehavioralProfile {
+    /** 初期値の出し方: "auto" (初期値の効果を入れない) | "mandatory" | "opt_in" | "opt_out"。 */
+    std::string defaultMode = "auto";
+    /** 既存の投資・周回・課金・習得の価値を毀損する度合い (0..1)。サンクコスト／保有効果の元。 */
+    double sunkCostThreat = 0.0;
+    /** 特定層だけ優遇・後発優遇などで不公平感を生む度合い (0..1)。Fehr-Schmidt 不公平回避の元。 */
+    double inequityTrigger = 0.0;
+    /** 便益が将来に遅れて届く度合い (0 = 即時 .. 1 = 長期)。現在バイアス (β-δ) で割り引かれる。 */
+    double delayedBenefit = 0.0;
+    /** 負担が即時ではなく将来に出る度合い (0 = 即時 .. 1 = 長期)。 */
+    double delayedCost = 0.0;
+    /** 確率加重・確実性効果 (-1 = 確実性喪失 .. +1 = 夢のある低確率向上)。 */
+    double probabilitySalience = 0.0;
+};
+
 struct Policy {
     std::string id;
     std::string label;
@@ -60,6 +79,8 @@ struct Policy {
     std::vector<SideEffect> sideEffects;
     /** 使わない人が今のまま遊べる度合い (0 = 全員が変わる, 1 = 選んだ人だけが変わる)。 */
     double optional = 0;
+    /** 行動経済学トリガー (v2.2)。 */
+    BehavioralProfile behavioral;
 };
 
 struct Segment {
@@ -171,6 +192,30 @@ struct ModelParams {
     double concernShare = 0.5;
     /** 副作用の倍率。 */
     double sideEffectScale = 1.0;
+
+    // --- v2.2 対称化＋行動経済学バイアスレイヤー ---
+    /** 副作用を軸便益と同じ blend 尺度 (下限 0.30) で対称評価するか (false で旧 v2.1 の非対称生減算)。 */
+    bool symmetricSideEffects = true;
+    /**
+     * 行動経済学レイヤーを有効にするか (false で対称な合理的ベースラインのみ)。
+     * 既定は false。採点では入れると外れが増え (symmetric-scoring-2026-12-25.md)、副作用との二重計上も整理できていないため、実験のときだけ true にする
+     * (spec/plan/2026-12-24-di2-v22-behavioral-engine-design.md §8)。
+     */
+    bool behavioralModel = false;
+    /** CPT 価値関数のべき指数 α (Tversky & Kahneman 1992: 0.88)。 */
+    double cptAlpha = 0.88;
+    /** CPT 損失回避係数の母集団平均 λ (Brown et al. 2024 JEL メタ分析 1.955 [1.82, 2.11] 準拠)。 */
+    double lossAversion = 1.85;
+    /** サンクコスト・保有効果の重み (既存投資毀損 × 愛着・熱量)。 */
+    double sunkCostWeight = 0.45;
+    /** Fehr-Schmidt 不公平回避の不利側係数 α (有利側 β = 0.25 α)。 */
+    double inequityAlpha = 0.45;
+    /** 現在バイアス (Laibson 1997 β-δ モデルの β: 将来価値の即時割引係数)。 */
+    double presentBiasBeta = 0.65;
+    /** デフォルト効果 (Johnson & Goldstein 2003): opt-in 摩擦 / opt-out リアクタンス。 */
+    double defaultFriction = 0.35;
+    /** 確率加重・確実性効果の重み。 */
+    double probabilitySalienceWeight = 0.25;
 };
 
 struct Population {
@@ -193,8 +238,21 @@ struct SurveyOptions {
     ModelParams model;
 };
 
+/** 行動経済学バイアスによる効用ズレの内訳 (U_beh - U_rat の 6 成分分解)。 */
+struct BiasBreakdown {
+    double lossAversion = 0.0;
+    double sunkCost = 0.0;
+    double inequity = 0.0;
+    double presentBias = 0.0;
+    double defaultEffect = 0.0;
+    double probabilitySalience = 0.0;
+    double total() const {
+        return lossAversion + sunkCost + inequity + presentBias + defaultEffect + probabilitySalience;
+    }
+};
+
 /** 効用の内訳 (意見の理由はここから決める)。 */
-enum class ReasonKind { axis, side_effect, change, mood };
+enum class ReasonKind { axis, side_effect, change, mood, sunk_cost, inequity, default_reactance };
 struct Reason {
     ReasonKind kind = ReasonKind::axis;
     /** axis なら Plan::axes、side_effect なら Policy::sideEffects の位置。 */
@@ -206,10 +264,18 @@ struct Answer {
     /** Plan::policies の位置。仮の案は nullopt。 */
     std::optional<std::size_t> policy;
     std::vector<double> levels;
-    /** 案への賛否の元。 */
+    /** 案への賛否の元 (v2.2 では行動経済学込み効用)。 */
     double utility = 0;
     /** 1 (強く反対) .. 5 (強く賛成)。 */
     int likert = 3;
+    /** 対称な合理的ベースラインの効用・5 段階 (バイアス差分比較用)。 */
+    double rationalUtility = 0;
+    int rationalLikert = 3;
+    /** 現在バイアスを除いた長期定着効用 (β = 1)・5 段階。 */
+    double longTermUtility = 0;
+    int longTermLikert = 3;
+    /** 効用ズレの内訳 (U_beh - U_rat)。 */
+    BiasBreakdown bias;
     /** 周りの何割が使っていれば使うか。nullopt = 使わない。 */
     std::optional<double> threshold;
     Reason top;

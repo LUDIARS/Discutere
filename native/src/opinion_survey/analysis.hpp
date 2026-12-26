@@ -94,6 +94,12 @@ struct PolicyResult {
     /** 副作用と壁を 1.5 倍 / 0.5 倍にしたときの 賛成 - 反対。 */
     double strictNet = 0;
     double optimisticNet = 0;
+    /** v2.2: 対称な合理的ベースラインの 賛成 - 反対、行動経済学によるズレ (net - rationalNet)、長期定着 (β=1)。 */
+    Interval rationalNet;
+    Interval behavioralGap;
+    Interval longTermNet;
+    /** 本番パネル加重平均の効用ズレ 6 成分内訳。 */
+    BiasBreakdown biasBreakdown;
     Diffusion diffusion;
     std::array<Interval, ADOPTER_GROUPS> groups{};
     Interval reach;
@@ -166,6 +172,9 @@ struct SurveyResult {
     std::vector<Respondent> panel;
     /** 感想を混ぜたあとの経験則表を持つ Plan。 */
     Plan blended;
+    /** 計算に使った切り替え (結果に残す。行動の層を切った結果には、ズレの欄を出さない)。 */
+    bool symmetricSideEffects = true;
+    bool behavioralModel = false;
 };
 
 struct SurveyInput {

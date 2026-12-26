@@ -33,8 +33,8 @@ inline Plan known_plan(const std::vector<std::vector<double>>& pulls) {
     std::vector<double> toward(plan.axes.size(), 0.0), away(plan.axes.size(), 0.0);
     toward[0] = 1;
     away[0] = -1;
-    plan.policies.push_back({"toward", "軸0を高く", toward, {}});
-    plan.policies.push_back({"away", "軸0を低く", away, {}});
+    plan.policies.push_back({"toward", "軸0を高く", toward, {}, 0.0, {}});
+    plan.policies.push_back({"away", "軸0を低く", away, {}, 0.0, {}});
     return plan;
 }
 

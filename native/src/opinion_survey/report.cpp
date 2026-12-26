@@ -63,23 +63,7 @@ std::string survey_report(const std::string& topic, const Json& result) {
     if (!checked) out += "\n**実際の感想との照合はまだしていない。** 以下はすべて仮説として読む。\n";
 
     const auto& policies = json_array(result, "policies");
-    // 計算の賛成率は反対に大きく寄るので、ここには出さない (spec §7.1)。
-    out += "\n## 施策への賛否\n\n";
-    if (const auto& direct = json_object(result, "direct"); !direct.empty()) {
-        out += "LLM に「遊び手全体に聞いたらどう割れるか」を直接見積もらせた向きと幅。実在の遊び手に聞いたものではない。\n\n"
-               "| 施策 | 向き | 幅 (実際にありうる範囲) |\n|---|---|---|\n";
-        std::map<std::string, std::string> labels;
-        for (const auto& p : policies) labels[json_string(p, "id")] = json_string(p, "label");
-        for (const auto& p : json_array(direct, "policies"))
-            out += "| " + cell(labels[json_string(p, "id")]) + " | " + json_string(p, "leanLabel") + " | " + json_string(p, "rangeLabel") + " |\n";
-        out += "\n幅は、日本語の投票・調査 86 件で、見積もりと実際の差の 9 割が収まった大きさ。割合の数字は、1 件ずつでは大きく外れるので出さない。\n";
-    } else if (result.contains("direct")) {
-        out += "**賛否の向きは出せていない。** 直接の見積もりが取れなかった (理由は「限界」)。計算の賛成率では代えない。\n";
-    } else {
-        out += "この調査は向きの見積もりより前のもの。分析をやり直すと出る。提案の文章には、前の版の賛成率が入っていることがある。\n";
-    }
-
-    out += "\n## 施策どうしの違い (計算で作った回答から)\n\n経験則・副作用・人格から計算した回答。全体が反対に寄る癖があるので、賛成や反対の多さは読まず、違いだけを読む。\n\n"
+    out += "\n## 施策どうしの違い (計算で作った回答から)\n\n経験則・副作用・人格から計算した回答。賛成や反対の多さは実際の数字と照合していないので読まず、違いだけを読む。\n\n"
            "| 施策 | 並び | 全体より賛成に寄る層 | 全体より反対に寄る層 | 裏で失うもの | 厳しさで動く幅 |\n|---|---|---|---|---|---|\n";
     for (const auto& p : policies) {
         std::string losses;
@@ -91,10 +75,79 @@ std::string survey_report(const std::string& topic, const Json& result) {
                cell(leaning_segments(p, false)) + " | " + cell(losses) + " | " + js_number_to_string(swing) + " ポイント |\n";
     }
     out += "\n";
-    if (!json_object(result, "direct").empty()) out += "上の表と順番が食い違うことがある。向きは上の表を、施策どうしの差がどこから来るかはこの表を読む。";
+    if (!json_object(result, "direct").empty()) out += "下の「施策への賛否」と順番が食い違うことがある。向きは下の表を、施策どうしの差がどこから来るかはこの表を読む。";
     out += "層は、前提を揺らしても寄る向きが変わらないものだけ。厳しさで動く幅は、裏で失うものと変化への抵抗を 0.5 倍から 1.5 倍にしたときの 賛成 - 反対 の動き。\n";
 
-    out += "\n## 集団比\n\nこの節は計算で作った回答から出している。計算は反対に寄る癖があるので、使う人は少なめに出ているおそれがある。施策どうしの違いとして読む。\n\n「周りの何割が使っていれば使うか」で分けた。教科書の比率 (2.5 / 13.5 / 34 / 34 / 16%) は当てはめていない。隔たりは使う人の中の比率と教科書の違い (0% = 同じ)。\n\n| 施策 |";
+    // 行動の層 (実験用。既定では切ってある) を入れた計算のときだけ、欄がある。
+    if (!policies.empty() && policies[0].contains("behavioralGap")) {
+        out += "\n## 行動の層によるズレ (実験)\n\n"
+               "損失回避・サンクコスト・不公平感・現在バイアス・初期値の効果・確率の感じ方を式で足したときに、賛成 - 反対 がどれだけ動くか。"
+               "係数と施策ごとの入力は実際の数字と照合していない。ズレの大きさではなく、施策どうしでどれが動きやすいかを読む。\n\n"
+               "| 施策 | ズレ (入れた計算 − 入れない計算) | すぐの反応と長い目の差 | 効いた項 |\n|---|---|---|---|\n";
+        for (const auto& p : policies) {
+            const double lt_mid = json_number(json_object(p, "longTermNet"), "mid");
+            const double beh_mid = json_number(json_object(p, "support"), "mid") - json_number(json_object(p, "against"), "mid");
+            const auto& bd = json_object(p, "biasBreakdown");
+            struct Factor {
+                const char* key;
+                const char* label;
+            };
+            // lossAversion の欄は価値のべき乗も含むので、損だけでなく得の感じ方も動く。
+            constexpr Factor kFactors[] = {
+                {"lossAversion", "得と損の感じ方"}, {"sunkCost", "サンクコスト"},   {"inequity", "不公平感"},
+                {"presentBias", "現在バイアス"},    {"defaultEffect", "初期値の効果"}, {"probabilitySalience", "確率の感じ方"},
+            };
+            std::string drivers;
+            for (const auto& f : kFactors) {
+                const double v = json_number(bd, f.key);
+                if (std::abs(v) < 0.03) continue;
+                drivers += (drivers.empty() ? "" : "、") + std::string(f.label) + " (" + (v > 0 ? "押し上げる" : "押し下げる") + ")";
+            }
+            if (drivers.empty()) drivers = "目立つ項なし";
+            out += "| " + cell(json_string(p, "label")) + " | " + range(json_object(p, "behavioralGap"), true) + " | " +
+                   points(lt_mid - beh_mid) + " | " + cell(drivers) + " |\n";
+        }
+    }
+
+    out += "\n## 施策への賛否\n\n";
+    if (const auto& direct = json_object(result, "direct"); !direct.empty()) {
+        out += "LLM に「遊び手全体に聞いたらどう割れるか」を直接見積もらせた向きと幅。実在の遊び手に聞いたものではない。\n\n"
+               "| 施策 | 向き | 幅 |\n|---|---|---|\n";
+        std::map<std::string, std::string> labels;
+        for (const auto& p : policies) labels[json_string(p, "id")] = json_string(p, "label");
+        for (const auto& p : json_array(direct, "policies"))
+            out += "| " + cell(labels[json_string(p, "id")]) + " | " + json_string(p, "leanLabel") + " | " + json_string(p, "rangeLabel") + " |\n";
+        out += "\n幅は、同じ聞き方を結果の分かっている日本語の投票・調査で採点したとき (direct-split-2026-12-24.md) に、見積もりと実際の差の 9 割が収まった大きさ。"
+               "この調査で確かめたものではなく、モデルが違えば同じとは限らない。割合の数字は、1 件ずつでは大きく外れるので出さない。\n";
+    } else if (result.contains("direct")) {
+        out += "**賛否の向きは出せていない。** 直接の見積もりが取れなかった (理由は「限界」)。計算の賛成率では代えない。\n";
+    } else {
+        out += "この調査は向きの見積もりより前のもの。分析をやり直すと出る。提案の文章には、前の版の賛成率が入っていることがある。\n";
+    }
+
+    if (const auto& reactions = json_object(result, "reactions"); !reactions.empty()) {
+        out += "\n## 出そうな反応 (LLM が自由に書いたもの)\n\n"
+               "施策の名前と変わるところだけを見せ、告知のあとに遊び手の間で出そうな反応を、型を与えずに書かせた。"
+               "実在の声ではなく、実際の反応と照合していない。人数は LLM の見立てなので、数字にせず言葉で示す。\n";
+        std::map<std::string, std::string> labels;
+        for (const auto& p : policies) labels[json_string(p, "id")] = json_string(p, "label");
+        for (const auto& p : json_array(reactions, "policies")) {
+            out += "\n### " + cell(labels[json_string(p, "id")]) + "\n\n人数で見た向きは「" + json_string(p, "leanLabel") + "」";
+            if (const auto loud = json_opt_string(p, "loudLeanLabel")) out += "、自分から言う人だけで見ると「" + *loud + "」";
+            out += "。自分からは言わない人は" + json_string(p, "silentLabel") + "。";
+            if (json_number(p, "againstButUse") >= 0.05) out += "反対と言いながら使う人がいる。";
+            if (json_number(p, "supportButIdle") >= 0.05) out += "賛成と言うが使わない人がいる。";
+            if (json_bool(p, "conflictsWithDirect"))
+                out += "**上の「施策への賛否」と向きが逆。** 同じ LLM でも聞き方で向きが変わっているので、この施策の向きは当てにしない。";
+            out += "\n\n| 一言 | どんな人 | 何に反応 | 賛否 | 人数 | 声 | 実際は |\n|---|---|---|---|---|---|---|\n";
+            for (const auto& r : json_array(p, "items"))
+                out += "| " + cell(json_string(r, "text")) + " | " + cell(json_string(r, "who")) + " | " + cell(json_string(r, "about")) + " | " +
+                       json_string(r, "stanceLabel") + " | " + json_string(r, "shareLabel") + " | " + json_string(r, "loudLabel") + " | " +
+                       json_string(r, "actLabel") + " |\n";
+        }
+    }
+
+    out += "\n## 集団比\n\nこの節は計算で作った回答から出している。計算は反対に寄る癖があり、副作用の数え方を直したあとも実際の数字と照合していない。使う人は少なめに出ているおそれがあるので、施策どうしの違いとして読む。\n\n「周りの何割が使っていれば使うか」で分けた。教科書の比率 (2.5 / 13.5 / 34 / 34 / 16%) は当てはめていない。隔たりは使う人の中の比率と教科書の違い (0% = 同じ)。\n\n| 施策 |";
     std::string rule = "|---|";
     if (!policies.empty())
         for (const auto& g : json_array(policies[0], "groups")) {
@@ -264,13 +317,23 @@ std::string survey_report(const std::string& topic, const Json& result) {
                    " 回（未収束の回は 0 で埋めず除外）。\n";
         }
     }
+    if (const auto& llm_info = json_object(result, "llm"); !llm_info.empty()) {
+        const auto model = json_string(llm_info, "model");
+        out += model.empty() ? std::string("- 見積もりと文章のモデルは指定していない (LLM クライアントの既定)。モデルが変わると賛否の向きも変わりうる。\n")
+                             : "- 見積もりと文章に使ったモデル: `" + model + "`。モデルが変わると賛否の向きも変わりうる。\n";
+    }
     if (const auto& direct = json_object(result, "direct"); !direct.empty()) {
-        out += "- 賛成寄り・反対寄りと言えたのは、日本語の投票・調査 86 件のうち 55 件。そのうち実際の差が 10 ポイントを超えた 47 件では、9 件 (19%) が逆だった。\n";
         if (const auto rho = json_opt_number(direct, "rankCorrelation"); rho && *rho < 0.3) {
             out += "- **警告:** 直接の答えと計算の並びが合わない (Spearman ρ = " + js_number_to_string(std::round(*rho * 100) / 100.0) +
-                   ")。経験則表や副作用の前提を見直すこと。\n";
+                   ")。経験則表・副作用の前提と、直接の見積もりの両方を見直すこと。\n";
         }
+        out += "- 賛否の向きがどれだけ当たるかは、この調査では確かめていない。前の採点は direct-split-2026-12-24.md にある。\n";
     }
+    if (const auto& reactions = json_object(result, "reactions"); !reactions.empty())
+        out += "- 「出そうな反応」は LLM が自由に書いたもので、計算で作った回答とも、実際の反応とも照合していない。"
+               "向きを決める材料ではなく、見落としている反応に気づくために読む。\n";
+    if (result.contains("model") && json_bool(json_object(result, "model"), "behavioralModel"))
+        out += "- 行動の層 (損失回避など) を入れて計算した。係数と施策ごとの入力は実際の数字と照合していない実験用の設定。\n";
     if (const auto& who = json_object(result, "personas"); !who.empty()) {
         const auto from = [&](const char* source, const char* version) {
             return (json_string(who, source) == "histrio" ? "Histrio から読んだ" : "同梱の写し") + (" (" + json_string(who, version) + ")");

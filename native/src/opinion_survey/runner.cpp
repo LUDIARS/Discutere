@@ -88,6 +88,39 @@ Json direct_json(const Plan& plan, const DirectAnswer& direct) {
                 {"policies", policies}};
 }
 
+/**
+ * 割合 (share) は残すだけで、報告と画面は言葉 (shareLabel) を読む。
+ * direct があれば、2 通りの聞き方 (割れ方を直接 / 反応を書かせて数える) で向きが逆になった施策に印を付ける。
+ */
+Json reactions_json(const Plan& plan, const std::vector<PolicyReactions>& reactions, const std::optional<DirectAnswer>& direct) {
+    Json policies = Json::array();
+    for (std::size_t p = 0; p < reactions.size(); ++p) {
+        const auto& s = reactions[p].summary;
+        Json items = Json::array();
+        for (const auto& r : reactions[p].items)
+            items.push_back({{"text", r.text}, {"who", r.who}, {"about", r.about}, {"stance", r.stance},
+                             {"stanceLabel", stance_label(r.stance)}, {"share", r.share}, {"shareLabel", share_word(r.share)},
+                             {"loud", loudness_id(r.loud)}, {"loudLabel", loudness_label(r.loud)},
+                             {"act", act_id(r.act)}, {"actLabel", act_label(r.act)}});
+        const auto asked = direct ? direct->policies[p].range.lean : Lean::unclear;
+        const bool conflict = direct && asked != Lean::unclear && s.lean != Lean::unclear && asked != s.lean;
+        policies.push_back({{"id", plan.policies[p].id},
+                            {"items", items},
+                            {"shares", s.shares},
+                            {"lean", lean_id(s.lean)},
+                            {"leanLabel", lean_label(s.lean)},
+                            {"loudLean", s.loudLean ? Json(lean_id(*s.loudLean)) : Json(nullptr)},
+                            {"loudLeanLabel", s.loudLean ? Json(lean_label(*s.loudLean)) : Json(nullptr)},
+                            {"silentShare", s.silentShare},
+                            {"silentLabel", share_word(s.silentShare)},
+                            {"loudShare", s.loudShare},
+                            {"againstButUse", s.againstButUse},
+                            {"supportButIdle", s.supportButIdle},
+                            {"conflictsWithDirect", conflict}});
+    }
+    return Json{{"policies", policies}};
+}
+
 Json writing_json(const Plan& plan, const Writing& writing, const SurveyResult& result) {
     Json opinions = Json::array(), proposals = Json::array();
     for (const auto& o : writing.opinions) {
@@ -188,8 +221,21 @@ void run_survey_job(const std::string& id, const SurveyDeps& deps) {
         } catch (const std::exception& e) {
             notes.push_back(std::string("意見と提案の文章はできていません: ") + e.what());
         }
+        // 最後に聞く。呼び出しの上限に当たっても、割れ方と文章は先に済んでいる。
+        json["reactions"] = nullptr;
+        try {
+            std::vector<std::string> samples;
+            for (const auto& voice : voices)
+                if (!is_holdout_voice(voice)) samples.push_back(voice);
+            json["reactions"] = reactions_json(result.blended, elicitor.ask_reactions(to_request(row->request), result.blended, samples), direct);
+        } catch (const std::exception& e) {
+            notes.push_back(std::string("出そうな反応は書けていません: ") + e.what());
+        }
         json["notes"] = notes;
-        json["llm"] = {{"calls", elicitor.stats().calls}, {"costUsd", elicitor.stats().costKnown ? Json(elicitor.stats().costUsd) : Json(nullptr)}};
+        json["llm"] = {{"model", elicitor.stats().reportedModel.empty() ? elicitor.stats().requestedModel : elicitor.stats().reportedModel},
+                       {"requestedModel", elicitor.stats().requestedModel},
+                       {"calls", elicitor.stats().calls},
+                       {"costUsd", elicitor.stats().costKnown ? Json(elicitor.stats().costUsd) : Json(nullptr)}};
 
         Json input{{"engineVersion", ENGINE_VERSION},
                    {"plan", to_json(in.plan)},

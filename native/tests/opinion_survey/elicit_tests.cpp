@@ -416,4 +416,91 @@ TEST_CASE("survey prompts are marked so that logs keep only their length") {
     CHECK_EQ(persona_engine::loggable_prompt(usual, "本文"), std::string("本文"));
 }
 
+TEST_CASE("reactions are written freely from the policy alone and summed by head count") {
+    FakeLlm llm;
+    const auto plan = complete_plan(llm);
+    Elicitor elicitor(llm, std::string("test-model"));
+    const auto asked_at = llm.calls.size();
+    const auto reactions = elicitor.ask_reactions({"使わない議題", "ゲームA", "天井は 90 回", {}, {}}, plan, {"天井が遠すぎて引く気にならない"});
+    CHECK_EQ(elicitor.stats().calls, 1);
+    CHECK_EQ(elicitor.stats().requestedModel, std::string("test-model"));
+    CHECK_EQ(reactions.size(), 3u);
+
+    // 応答の順番ではなく id で合わせ、人数の多い順に並べる。
+    const auto& shallow = reactions[0];
+    CHECK_EQ(shallow.items.size(), 5u);
+    CHECK_EQ(shallow.items[0].text, std::string("へえ、そうなんだ"));
+    CHECK(std::abs(shallow.items[0].share - 0.45) < 1e-9);
+    // 人数で見るとはっきりしない (+15) が、自分から言う人だけで見ると賛成寄り。
+    CHECK(shallow.summary.lean == Lean::unclear);
+    CHECK(shallow.summary.loudLean && *shallow.summary.loudLean == Lean::support);
+    CHECK(std::abs(shallow.summary.silentShare - 0.60) < 1e-9);
+    CHECK(std::abs(shallow.summary.againstButUse - 0.10) < 1e-9);
+    CHECK(std::abs(shallow.summary.supportButIdle - 0.15) < 1e-9);
+    CHECK(std::abs(shallow.summary.shares[2] - 0.45) < 1e-9);
+    CHECK(reactions[1].summary.lean == Lean::against);
+    CHECK(reactions[2].summary.lean == Lean::against);
+
+    const auto& call = llm.calls[asked_at];
+    for (const char* wanted : {"天井を下げるか", "天井は 90 回", "ゲームA の遊び手全体", "- shallow: 天井を浅くする", "変わるところ: 天井の深さを「浅い」寄りへ",
+                               "選べるか: 全員の遊びが変わる", "天井が遠すぎて引く気にならない"})
+        CHECK(str::contains(call.prompt, wanted));
+    // 副作用・経験則・計算の結果・偏りの型は見せない。
+    for (const char* hidden : {"先に引いた人の投資が目減りする", "負担が増える", "pull", "裏で失うもの", "全体に逆風", "損失回避", "サンクコスト"})
+        CHECK(!str::contains(call.prompt, hidden));
+    CHECK(call.system && !str::contains(*call.system, "0 に近づけ") && !str::contains(*call.system, "調査者"));
+    CHECK(call.privatePrompt);
+}
+
+TEST_CASE("reactions that cannot be counted are asked again once, then given up") {
+    FakeLlm llm;
+    const auto plan = complete_plan(llm);
+    const auto refused = [&](const std::string& reason, const std::function<void(Json&)>& edit) {
+        int n = 0;
+        llm.override_["reactions"] = [&](const std::string& prompt) {
+            auto json = reactions_json();
+            if (n++ == 0) edit(json["reactions"]);
+            else CHECK(str::contains(prompt, reason));
+            return json_stringify(json);
+        };
+        CHECK_EQ(Elicitor(llm, std::nullopt).ask_reactions({}, plan, {}).size(), 3u);
+        CHECK_EQ(n, 2);
+        llm.override_["reactions"] = [&](const std::string&) {
+            auto json = reactions_json();
+            edit(json["reactions"]);
+            return json_stringify(json);
+        };
+        CHECK_THROWS(Elicitor(llm, std::nullopt).ask_reactions({}, plan, {}));
+    };
+    refused("反応の無い施策があります: carryover", [](Json& r) { r.erase(0); });
+    refused("同じ施策の反応が 2 つあります: carryover", [](Json& r) { r.push_back(r[0]); });
+    refused("知らない施策の反応があります", [](Json& r) { r[0]["id"] = "other"; });
+    refused("share の合計が 100 ではありません", [](Json& r) { r[0]["items"][0]["share"] = 10; });
+    refused("share が 0 以上の数ではありません", [](Json& r) { r[0]["items"][0]["share"] = -5; });
+    refused("stance が -2..2 の整数ではありません", [](Json& r) { r[0]["items"][0]["stance"] = 0.5; });
+    refused("stance が -2..2 の整数ではありません", [](Json& r) { r[0]["items"][0].erase("stance"); });
+    refused("loud か act が決まった語ではありません", [](Json& r) { r[0]["items"][0]["loud"] = "noisy"; });
+    refused("一言の無い反応があります", [](Json& r) { r[0]["items"][0]["text"] = " "; });
+    refused("反応は施策ごとに 5〜8 件にしてください", [](Json& r) { r[0]["items"] = Json::array({r[0]["items"][0]}); });
+}
+
+TEST_CASE("the loud few are read apart from the head count, and left unread when nobody is loud") {
+    // 人数では賛成寄りだが、自分から言うのは反対の人だけ。
+    const auto mixed = summarize_reactions({{"a", "", "", 1, 70, Loudness::silent, ReactionAct::use},
+                                            {"b", "", "", -2, 20, Loudness::loud, ReactionAct::same},
+                                            {"c", "", "", 0, 10, Loudness::asked, ReactionAct::same}});
+    CHECK(mixed.summary.lean == Lean::support);
+    CHECK(mixed.summary.loudLean && *mixed.summary.loudLean == Lean::against);
+    CHECK_EQ(mixed.items[0].text, std::string("a"));
+    CHECK(std::abs(mixed.items[0].share - 0.7) < 1e-9);
+    CHECK_EQ(std::string(share_word(mixed.summary.silentShare)), std::string("半数以上"));
+    CHECK_EQ(std::string(share_word(0.05)), std::string("少ない"));
+
+    const auto quiet = summarize_reactions({{"a", "", "", 1, 50, Loudness::silent, ReactionAct::same}, {"b", "", "", -1, 50, Loudness::asked, ReactionAct::same}});
+    CHECK(!quiet.summary.loudLean);
+    CHECK(quiet.summary.lean == Lean::unclear);
+    CHECK(std::abs(quiet.summary.supportButIdle - 0.5) < 1e-9);
+    CHECK_THROWS(summarize_reactions({{"a", "", "", 1, 0, Loudness::silent, ReactionAct::same}}));
+}
+
 DI_TEST_MAIN()
