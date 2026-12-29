@@ -405,7 +405,7 @@ std::vector<PolicyReactions> Elicitor::ask_reactions(const SurveyRequest& reques
         "何をどう書くかは任せる。型に当てはめず、本当に出そうなものを書く。次のような反応も、出そうならそのまま書く (出そうになければ書かない)。\n"
         "- 施策の全体ではなく、目についた 1 点だけへの反応\n"
         "- 施策の中身と関係のない理由 (運営への信頼や不信、前にあった出来事、周りの空気)\n"
-        "- 読み違いや早合点\n"
+        "- 読み違いや早合点、読んでいない部分を思い込みで補った話\n"
         "- 関心がない、知らない、読んでいない\n"
         "- 言うこととすることが違う (文句を言いながら使う、ほめるが使わない)\n"
         "- 良い面と嫌な面の両方を感じていて決めていない、条件つきの賛成や反対\n"
@@ -418,8 +418,9 @@ std::vector<PolicyReactions> Elicitor::ask_reactions(const SurveyRequest& reques
         "- share: この反応に近い人が遊び手全体の何 % か。施策ごとに合計 100。声の目立ち方ではなく人数で書き、自分からは何も言わない人も数に入れる。\n"
         "- loud: silent = 自分からは言わない / asked = 聞かれれば言う / loud = 自分から書き込む・人に言う。\n"
         "- act: 実際にどうするか。use = 使う・買う・続ける理由になる / same = 今までどおり / leave = 遊ぶ量を減らす・やめる。\n"
+        "- read: 施策の中身をどこまで読んだ人か。none = 読んでいない・知らない / glance = 見出しや目についた 1 点だけ / full = 中身を読んだ。\n"
         "全部の施策を 1 回ずつ書く。\n\n"
-        "# 出力の形\n{\"reactions\":[{\"id\":\"施策id\",\"items\":[{\"text\":\"\",\"who\":\"\",\"about\":\"\",\"stance\":0,\"share\":20,\"loud\":\"silent\",\"act\":\"same\"}]}]}";
+        "# 出力の形\n{\"reactions\":[{\"id\":\"施策id\",\"items\":[{\"text\":\"\",\"who\":\"\",\"about\":\"\",\"stance\":0,\"share\":20,\"loud\":\"silent\",\"act\":\"same\",\"read\":\"none\"}]}]}";
     std::vector<PolicyReactions> out;
     ask("出そうな反応の聞き取り", kReactionSystem, prompt, [&](const Json& json) {
         std::vector<std::optional<PolicyReactions>> found(plan.policies.size());
@@ -441,11 +442,13 @@ std::vector<PolicyReactions> Elicitor::ask_reactions(const SurveyRequest& reques
                 if (!std::isfinite(share) || share < 0) throw std::runtime_error("share が 0 以上の数ではありません: " + it->id);
                 const auto loud = loudness_from(json_string(item, "loud"));
                 const auto act = act_from(json_string(item, "act"));
-                if (!loud || !act) throw std::runtime_error("loud か act が決まった語ではありません: " + it->id);
+                const auto read = view_from(json_string(item, "read"));
+                if (!loud || !act || !read) throw std::runtime_error("loud・act・read が決まった語ではありません: " + it->id);
                 r.stance = static_cast<int>(stance);
                 r.share = share;
                 r.loud = *loud;
                 r.act = *act;
+                r.read = *read;
                 total += share;
                 items.push_back(std::move(r));
             }
