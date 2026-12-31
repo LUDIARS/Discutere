@@ -8,6 +8,8 @@
 #include <utility>
 #include <vector>
 
+#include "base/json.hpp"
+
 namespace di::integrations {
 
 /** 経験エンジンの人格が持つ関心 1 つ (Histrio spec/feature/experience-opinion-engine.md §2.3)。 */
@@ -15,6 +17,8 @@ struct HistrioConcern {
     std::string id;
     double seek = 0;
     double guard = 0;
+    /** 一度で取り返しがつかなかった痛い目が残した不信。無ければ 0。 */
+    double scar = 0;
 };
 
 struct HistrioProfile {
@@ -49,11 +53,15 @@ struct HistrioResult {
 class HistrioClient {
 public:
     static constexpr std::chrono::milliseconds kDeadline{1500};
+    /** 人格の束 × 施策の束をまとめて計算させるので、読み出しより長く待つ。 */
+    static constexpr std::chrono::milliseconds kEvaluateDeadline{5000};
 
     explicit HistrioClient(std::string base_url);
     bool enabled() const { return !base_url_.empty(); }
     HistrioResult<HistrioProfile> profile(std::string_view persona_id) const;
     HistrioResult<std::vector<HistrioScriptPattern>> script_patterns() const;
+    /** 登録しない評価 (POST /v1/evaluate)。応答の中身は呼び出し側が検査する (opinion_survey/engagement_eval)。 */
+    HistrioResult<Json> evaluate(const Json& request) const;
 
 private:
     std::string base_url_;

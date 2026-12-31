@@ -91,6 +91,7 @@
 #include "middleware/requester_policy.hpp"
 #include "observability/console_capture.hpp"
 #include "opinion_scores/store.hpp"
+#include "opinion_survey/engagement_routes.hpp"
 #include "opinion_survey/routes.hpp"
 #include "persona_engine/facilitator/facilitator.hpp"
 #include "persona_engine/index.hpp"
@@ -693,18 +694,37 @@ int run_server() {
 
     // ─── Di 2.0 アンケート型の意見分析 (/survey) — 従来の議論とは別の入口 ───
     if (flow_engine_llm && config.opinionSurvey.enabled) {
+        const auto load_personas = [] {
+            return opinion_survey::load_personas(integrations::HistrioClient(env::get_nonempty("HISTRIO_URL").value_or("")), sidecar::repo_root());
+        };
+        const auto load_concerns = [] { return opinion_survey::load_concerns(sidecar::repo_root()); };
         opinion_survey::SurveyDeps sd;
         sd.llm = flow_engine_llm;
         sd.model = non_empty(config.opinionSurvey.model);
         sd.maxVoices = static_cast<int>(config.opinionSurvey.maxVoices);
         if (sd.maxVoices > 0) sd.listExternalVoices = flow::make_list_external_voices(open_core, config.workspace);
-        sd.loadPersonas = [] {
-            return opinion_survey::load_personas(integrations::HistrioClient(env::get_nonempty("HISTRIO_URL").value_or("")), sidecar::repo_root());
-        };
-        sd.loadConcerns = [] { return opinion_survey::load_concerns(sidecar::repo_root()); };
+        sd.loadPersonas = load_personas;
+        sd.loadConcerns = load_concerns;
         opinion_survey::set_survey_deps(std::move(sd));
         app->mount("/", opinion_survey::survey_routes());
         log::info("  opinion-survey: /survey (loopback) — アンケート型の意見分析");
+
+        // 二段階の評価 (初見は全員、仕様は強く好んだ人だけ)。意見調査とは別の表と画面を使う。
+        opinion_survey::EngagementDeps ed;
+        ed.llm = flow_engine_llm;
+        ed.model = non_empty(config.opinionSurvey.model);
+        ed.loadPersonas = load_personas;
+        ed.loadConcerns = load_concerns;
+        ed.remote = [](const std::vector<opinion_survey::PersonaTrait>& personas, const std::string& catalog,
+                       std::shared_ptr<opinion_survey::EvaluateStats> stats) -> opinion_survey::EvaluateFn {
+            integrations::HistrioClient histrio(env::get_nonempty("HISTRIO_URL").value_or(""));
+            if (!histrio.enabled()) return {};
+            return opinion_survey::histrio_evaluator(std::move(histrio), personas, opinion_survey::load_persona_seeds(sidecar::repo_root()), catalog,
+                                                     std::move(stats));
+        };
+        opinion_survey::set_engagement_deps(std::move(ed));
+        app->mount("/", opinion_survey::engagement_routes());
+        log::info("  engagement: /engagement (loopback) — 二段階の評価");
     }
 
     // ─── 単発のレベル診断 (/level-check) ───

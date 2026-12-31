@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>二段階の評価 — Discutere</title>
+<style>
+ :root{color-scheme:light;--page:#f9f9f9;--surface:#fff;--fg:#191919;--muted:#666;--line:#e7e7e7;--base:#c2c2c2;--accent:#257de0;--warn:#8a5a00;--c0:#257de0;--c1:#c2571a;--c2:#3b8a4f}
+ @media (prefers-color-scheme:dark){:root{color-scheme:dark;--page:#0b0b0b;--surface:#191919;--fg:#efefef;--muted:#9c9c9c;--line:#303030;--base:#474747;--accent:#338ced;--warn:#fbb315;--c0:#4b9bf0;--c1:#ee8a4a;--c2:#62b577}}
+ *{box-sizing:border-box} body{font:14px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;background:var(--page);color:var(--fg)}
+ .wrap{max-width:960px;margin:0 auto;padding:28px 20px 80px} a{color:var(--accent)} h1{font-size:20px;margin:6px 0 2px} h2{font-size:16px;margin:32px 0 8px} h3{font-size:14px;margin:16px 0 4px}
+ .sub{color:var(--muted);font-size:13px;margin:0 0 12px} .card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:12px} fieldset.card{min-width:0} legend{font-weight:600;padding:0 4px}
+ label{display:block;font-size:13px;color:var(--muted);margin:10px 0 2px} label.check{display:flex;gap:8px;align-items:center} input[type=text],textarea{width:100%;background:var(--surface);color:var(--fg);border:1px solid var(--base);border-radius:8px;padding:8px 10px;font:inherit}
+ textarea{min-height:64px;resize:vertical} textarea.long{min-height:160px} button{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:8px 14px;font:inherit;cursor:pointer} button.quiet,a.quiet{background:transparent;color:var(--fg);border:1px solid var(--base);border-radius:8px;padding:8px 14px;text-decoration:none} button:disabled{opacity:.5;cursor:default}
+ :focus-visible{outline:2px solid var(--accent);outline-offset:2px} .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center} .note{border-left:3px solid var(--warn);padding:6px 12px;margin:12px 0;background:var(--surface)} .err{color:#d33}
+ .item{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;background:var(--surface);color:var(--fg);border:1px solid var(--line);margin-bottom:6px} .item span:last-child{color:var(--muted);white-space:nowrap}
+ .scroll{overflow-x:auto} table{border-collapse:collapse;width:100%;font-size:13px} th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top} th{color:var(--muted);font-weight:500;white-space:nowrap} td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+ .bar{display:flex;height:18px;border-radius:4px;overflow:hidden;gap:2px;margin:6px 0 2px} .bar i{display:block;min-width:0} .bar .a{background:var(--c0)} .bar .t{background:var(--base)} .bar .b{background:var(--c1)} .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+ svg{display:block;width:100%;height:auto} svg text{fill:var(--muted);font-size:12px} [hidden]{display:none!important}
+</style></head><body><div class="wrap">
+ <a href="/">← トップへ</a>
+ <h1>二段階の評価</h1>
+ <p class="sub">仮想人格の全員に画面とコンセプトだけを見せて初見の好みを出し、強く好んだ人にだけ仕様を渡して、遊びの流れに沿った感情とハマり度を出します。施策への賛否は<a href="/survey">意見調査</a>から始めます。</p>
+ <p id="message" class="err" role="alert"></p>
+ <section id="home">
+  <form id="form">
+   <div class="card"><label for="topic">議題</label><input id="topic" type="text" maxlength="400" required placeholder="例: 新作の企画、A 案と B 案のどちらを進めるか"></div>
+   <div id="candidates"></div>
+   <p class="row"><button type="button" class="quiet" id="add">候補を足す</button><button type="button" class="quiet" id="drop">最後の候補を外す</button></p>
+   <label class="check"><input type="checkbox" id="compare"> 全員を深く分析した場合とも比べる (二段階で落としていないかの確認)</label>
+   <p class="row"><button id="go">評価する</button></p>
+  </form>
+  <h2>これまでの評価</h2><div id="list"></div>
+ </section>
+ <section id="detail" hidden>
+  <p class="row"><button type="button" class="quiet" id="back">一覧へ戻る</button><a class="quiet" id="report" hidden>報告を開く</a><button type="button" class="quiet" id="remove">この評価を消す</button></p>
+  <h2 id="title"></h2><p id="state" class="sub" role="status"></p><div id="result"></div>
+ </section>
+</div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=v=>Math.round(v*100)+"%", pt=v=>{const n=Math.round(v*100);return (n>0?"+":"")+n+"pt";}, n0=v=>Math.round(v), mood=v=>{const n=Math.round(v*10)/10;return (n>0?"+":"")+n;};
+const STATE={running:"資料を読み取って評価しています",done:"評価が終わりました",failed:"止まりました",interrupted:"サーバの再起動で止まりました"};
+const say=e=>{$("message").textContent=e?(e.message||e):"";};
+let current=null,timer=0,strongAt=70;
+async function api(path,options){const r=await fetch("/api/engagement"+path,options);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"通信に失敗しました");return j;}
+
+function addCandidate(){const box=$("candidates"),i=box.children.length;if(i>=3)return;const name="候補 "+"ABC"[i];
+ box.insertAdjacentHTML("beforeend",`<fieldset class="card"><legend>${name}</legend>
+ <label>名前<input type="text" data-k="label" maxlength="60" value="${name}"></label>
+ <label>画面の説明 (キービジュアル・色・構図・画風・世界観。初見で見えることだけ)<textarea data-k="visual" required></textarea></label>
+ <label>コンセプト (初見で読む短い紹介文。値段や仕組みの詳細は書かない)<textarea data-k="concept" required></textarea></label>
+ <label>仕様 (操作・ルール・進行・報酬・難易度・失敗したとき・お金・ほかの人との関わり)<textarea data-k="spec" class="long" required></textarea></label>
+ <label>仕様の版 (任意)<input type="text" data-k="specVersion" maxlength="60"></label></fieldset>`);sync();}
+const sync=()=>{const n=$("candidates").children.length;$("add").disabled=n>=3;$("drop").disabled=n<=1;};
+$("add").onclick=addCandidate;$("drop").onclick=()=>{$("candidates").lastElementChild.remove();sync();};addCandidate();addCandidate();
+
+async function home(){clearTimeout(timer);current=null;$("detail").hidden=true;$("home").hidden=false;history.replaceState(null,"","/engagement");
+ try{const {engagements}=await api("");$("list").innerHTML=engagements.map(s=>`<button type="button" class="item" data-id="${esc(s.id)}"><span>${esc(s.topic)}</span><span>${esc(STATE[s.status]||s.status)}</span></button>`).join("")||'<p class="sub">まだありません。</p>';}catch(e){say(e);}}
+async function open_(id){clearTimeout(timer);current=id;$("home").hidden=true;$("detail").hidden=false;$("result").innerHTML="";history.replaceState(null,"","/engagement?id="+encodeURIComponent(id));await refresh();}
+async function refresh(){const id=current;try{const s=await api("/"+encodeURIComponent(id));if(id!==current)return;
+  $("title").textContent=s.topic;$("state").textContent=(STATE[s.status]||s.status)+(s.error?"。"+s.error:"");
+  $("report").hidden=s.status!=="done";$("report").href="/api/engagement/"+encodeURIComponent(id)+"/report";
+  if(s.status==="done")draw(s.result);else $("result").innerHTML="";
+  say("");if(s.status==="running")timer=setTimeout(refresh,2500);
+ }catch(e){say(e);if(id===current)timer=setTimeout(refresh,10000);}}
+
+const pairs=(ps,names)=>ps.map(p=>`<div class="card"><h3>${esc(names[p.a])} と ${esc(names[p.b])}: ${esc(p.leanLabel)}</h3>
+ <div class="bar" role="img" aria-label="${esc(names[p.a])} を好む ${pct(p.preferA)}、同じくらい ${pct(p.tie)}、${esc(names[p.b])} を好む ${pct(p.preferB)}"><i class="a" style="flex:${p.preferA}"></i><i class="t" style="flex:${p.tie}"></i><i class="b" style="flex:${p.preferB}"></i></div>
+ <div class="ends"><span>${esc(names[p.a])} を好む ${pct(p.preferA)}</span><span>同じくらい ${pct(p.tie)}</span><span>${esc(names[p.b])} を好む ${pct(p.preferB)}</span></div>
+ <p class="sub">差 (後 − 前) ${pt(p.net.mid)} (${pt(p.net.lo)}〜${pt(p.net.hi)})。平均点は ${n0(p.meanA)} と ${n0(p.meanB)}。${p.wholePanel?"":"どれかの候補に初見で興味を持った人だけの答えで、全員の多数派ではありません。"}</p></div>`).join("");
+const factors=(c,side)=>c.factors.filter(f=>f.side===side).slice(0,3).map(f=>`${esc(f.label)} (${pct(f.share)})`).join("<br>")||"目立つものなし";
+const score=(s,none)=>s?`${n0(s.mean)} 点<br><span class="sub">${strongAt} 点以上 ${pct(s.strongShare)}</span>`:none;
+function curveChart(c){const W=760,H=200,L=40,B=26,T=14,n=c.curve.length,x=i=>L+(W-L-20)*(n>1?i/(n-1):.5),y=v=>T+(H-B-T)*(1-v)/2;
+ return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.label)} の感情曲線">${[1,0,-1].map(v=>`<line x1="${L}" x2="${W-10}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v>0?"+":""}${v}</text>`).join("")}<path d="${c.curve.map((e,i)=>(i?"L":"M")+x(i)+" "+y(e.mood)).join("")}" fill="none" stroke="var(--accent)" stroke-width="2"/>${c.curve.map((e,i)=>`<circle cx="${x(i)}" cy="${y(e.mood)}" r="4" fill="var(--accent)"><title>${esc(e.title)}: ${mood(e.mood)} ${esc(e.emotionLabel)}</title></circle><text x="${x(i)}" y="${H-8}" text-anchor="middle">${i+1}</text>`).join("")}</svg>`;}
+function candidate(c){return `<h2>${esc(c.label)} を仕様まで読んだとき${c.specVersion?` <span class="sub">仕様の版: ${esc(c.specVersion)}</span>`:""}</h2><div class="card">${c.curve.length?`<p class="sub">初見で強く好んだ人の感情曲線です。横の番号は下の表の場面です。</p>${curveChart(c)}
+ <div class="scroll"><table><tr><th></th><th>局面</th><th>場面</th><th>気分</th><th>多い感情</th><th>離れそうな人</th><th>仕様の文</th></tr>${c.curve.map((e,i)=>`<tr><td class="n">${i+1}</td><td>${esc(e.phaseLabel)}</td><td>${esc(e.title)}${e.repeats?" (繰り返し)":""}</td><td class="n">${mood(e.mood)}</td><td>${esc(e.emotionLabel)} (${pct(e.emotionShare)})</td><td class="n">${pct(e.leaveShare)}</td><td>${esc(e.quote)}</td></tr>`).join("")}</table></div>`:'<p>初見で強く好んだ人がいないので、感情曲線は出していません。</p>'}
+ ${c.liking?`<p>同じ問い「この作品をどれくらい好きか」(-1〜+1) は、仕様を読む前 ${mood(c.liking.before)} → 読んだ後 ${mood(c.liking.after)}。</p>`:""}
+ ${c.missing.length?`<p class="sub">仕様に書かれていなかった局面: ${c.missing.map(esc).join("、")}。点には入れていません。</p>`:""}
+ ${c.examples.length?`<h3>受け取り方の例</h3>${c.examples.map(e=>`<p><strong>${esc(e.cares)}を気にする人 (${esc(e.script)}):</strong> 初見 ${n0(e.first)} 点、深い分析 ${n0(e.engagement)} 点。${e.peak?`いちばん楽しいのは「${esc(e.peak)}」。`:""}${e.leave?`離れそうなのは「${esc(e.leave)}」。`:""}${e.recover?`持ち直すのは「${esc(e.recover)}」。`:""}</p>`).join("")}`:""}</div>`;}
+function draw(r){const names=Object.fromEntries(r.candidates.map(c=>[c.id,c.label])),s=r.selection;strongAt=n0(s.strongAt);
+ $("result").innerHTML=`<p class="note">仮想人格 ${r.people} 体の計算で、実際の遊び手の答えではありません。資料の文を読んだ予測で、遊んだ記録でもありません。点と線引きは実際の数字と照合していません。</p>
+ ${r.deepPairs.length?`<h2>仕様まで読んだときに、どちらを好む側が多いか</h2>${pairs(r.deepPairs,names)}`:""}
+ ${r.firstPairs.length?`<h2>初見だけなら、どちらを好む側が多いか</h2>${pairs(r.firstPairs,names)}`:""}
+ <h2>点のまとめ</h2><div class="card scroll"><table><tr><th>候補</th><th>初見 (全員)</th><th>魅力</th><th>阻害</th><th>仕様まで (初見で強く好んだ人)</th><th>仕様まで (全員の推定)</th><th>初見では強く好まないが、仕様で強く好む人 (抜き取りからの推定)</th></tr>${r.candidates.map(c=>`<tr><td>${esc(c.label)}</td><td>${score(c.first,"")}<span class="sub"> ±${n0(c.firstHalfWidth)} 点</span></td><td>${factors(c,1)}</td><td>${factors(c,-1)}</td><td>${score(c.deepOfKeen,"出せない")}</td><td>${score(c.deepOfAll,"出せない")}</td><td class="n">${c.hiddenKeen==null?"出せない":pct(c.hiddenKeen)}</td></tr>`).join("")}</table><p class="sub">点は好みの強さで、買う確率でも続ける確率でもありません。初見の点と仕様まで読んだ点は別の物差しなので、引き算しないでください。</p></div>
+ ${r.candidates.map(candidate).join("")}
+ ${r.conditions?`<h2>二段階で落としていないか</h2><div class="card scroll"><table><tr><th>条件</th><th>深く分析した人</th><th>人格 × 項目</th><th>強く好む人の取りこぼし</th><th>多い側</th></tr>${r.conditions.map(c=>`<tr><td>${esc(c.label)}</td><td class="n">${c.cost.deepPeople}</td><td class="n">${c.cost.pairs}</td><td class="n">${c.keen?`${c.missedKeen} / ${c.keen}`:"該当なし"}</td><td>${c.pairs.map(p=>`${esc(names[p.a])} / ${esc(names[p.b])}: ${esc(p.leanLabel)}${p.net==null?"":` (${pt(p.net)})`}`).join("<br>")||"候補が 1 つ"}</td></tr>`).join("")}</table><p class="sub">比べる相手も同じ計算の「全員を深く分析」で、実際の遊び手の答えではありません。取りこぼしは、全員を深く分析したときに強く好んだ人のうち、初見のみでは線に届かなかった人、二段階では選抜に入らなかった人の数です。計画書の暫定の線は 10% 以下です。</p></div>`:""}
+ <h2>どう出したか</h2><div class="card"><p>初見 ${n0(s.threshold)} 点以上の ${s.strong} 人、不確かで見逃しそうな ${s.uncertain} 人、残りから無作為に抜いた ${s.audited} 人の、合わせて ${r.cost.deepPeople} 人だけに仕様を渡しました。抜いた人は抽出率で元の構成に戻しています。${s.coversPanel?"":"選ばれなかった層を抜き取っていないので、全員の推定は出していません。"}</p><p>賛否の計算は${r.evaluator.source==="histrio"?"Histrio の経験エンジン":`Histrio の経験エンジンの写し (${esc(r.evaluator.note)})`}。LLM は資料の読み取りに ${r.llm.calls} 回${r.llm.model?` (${esc(r.llm.model)})`:""}。計算の版は ${esc(r.engineVersion)}。</p></div>`;}
+$("form").onsubmit=async e=>{e.preventDefault();say("");$("go").disabled=true;try{
+ const candidates=[...$("candidates").children].map(f=>Object.fromEntries([...f.querySelectorAll("[data-k]")].map(x=>[x.dataset.k,x.value])));
+ const {id}=await api("",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic:$("topic").value,candidates,compare:$("compare").checked})});await open_(id);}catch(err){say(err);}finally{$("go").disabled=false;}};
+$("list").onclick=e=>{const b=e.target.closest("[data-id]");if(b)open_(b.dataset.id);};$("back").onclick=()=>{say("");home();};
+$("remove").onclick=async()=>{if(!confirm("この評価を消しますか？"))return;try{await api("/"+encodeURIComponent(current),{method:"DELETE"});home();}catch(e){say(e);}};
+const wanted=new URLSearchParams(location.search).get("id");wanted?open_(wanted):home();
+</script></body></html>

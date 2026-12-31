@@ -13,26 +13,29 @@ Json column(const sql::Row& row, std::string_view name) {
     return parse_json(*text, {8u << 20, 400'000, 32}).value_or(Json(nullptr));
 }
 
+std::string table(SurveyKind kind) { return kind == SurveyKind::engagement ? "opinion_engagement" : "opinion_survey"; }
+
 } // namespace
 
-void insert_survey(const SurveyRow& row) {
+void insert_survey(const SurveyRow& row, SurveyKind kind) {
     const auto now = time::now_ms();
     flow::db::get_flow_db()->run(
-        "INSERT INTO opinion_survey (id, topic, status, request_json, plan_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO " + table(kind) + " (id, topic, status, request_json, plan_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         {row.id, row.topic, row.status, json_stringify(row.request), row.plan.is_null() ? sql::Value() : sql::Value(json_stringify(row.plan)),
          now, now});
 }
 
-std::optional<SurveyRow> get_survey(const std::string& id) {
-    const auto row = flow::db::get_flow_db()->get("SELECT * FROM opinion_survey WHERE id = ?", {id});
+std::optional<SurveyRow> get_survey(const std::string& id, SurveyKind kind) {
+    const auto row = flow::db::get_flow_db()->get("SELECT * FROM " + table(kind) + " WHERE id = ?", {id});
     if (!row) return std::nullopt;
     return SurveyRow{row->str("id"),          row->str("topic"),          row->str("status"),      column(*row, "request_json"),
                      column(*row, "plan_json"), column(*row, "input_json"), column(*row, "result_json"), row->str("error"),
                      row->i64("created_at"),  row->i64("updated_at")};
 }
 
-bool update_survey(const std::string& id, const SurveyChange& change, const std::vector<std::string>& expected) {
-    std::string sql = "UPDATE opinion_survey SET updated_at = ?";
+bool update_survey(const std::string& id, const SurveyChange& change, const std::vector<std::string>& expected,
+                   SurveyKind kind) {
+    std::string sql = "UPDATE " + table(kind) + " SET updated_at = ?";
     std::vector<sql::Value> values{time::now_ms()};
     const auto set = [&](const char* name, std::string value) {
         sql += std::string(", ") + name + " = ?";
@@ -56,16 +59,16 @@ bool update_survey(const std::string& id, const SurveyChange& change, const std:
     return flow::db::get_flow_db()->run(sql, sql::Params(std::move(values))).changes > 0;
 }
 
-std::vector<SurveySummary> list_surveys(int limit) {
+std::vector<SurveySummary> list_surveys(int limit, SurveyKind kind) {
     std::vector<SurveySummary> out;
     for (const auto& row : flow::db::get_flow_db()->all(
-             "SELECT id, topic, status, updated_at FROM opinion_survey ORDER BY created_at DESC, id LIMIT ?", {limit}))
+             "SELECT id, topic, status, updated_at FROM " + table(kind) + " ORDER BY created_at DESC, id LIMIT ?", {limit}))
         out.push_back({row.str("id"), row.str("topic"), row.str("status"), row.i64("updated_at")});
     return out;
 }
 
-bool delete_survey(const std::string& id) {
-    return flow::db::get_flow_db()->run("DELETE FROM opinion_survey WHERE id = ?", {id}).changes > 0;
+bool delete_survey(const std::string& id, SurveyKind kind) {
+    return flow::db::get_flow_db()->run("DELETE FROM " + table(kind) + " WHERE id = ?", {id}).changes > 0;
 }
 
 } // namespace di::opinion_survey

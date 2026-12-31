@@ -17,6 +17,7 @@
 
 #include "base/json.hpp"
 #include "opinion_survey/analysis.hpp"
+#include "opinion_survey/json_asker.hpp"
 #include "opinion_survey/lean.hpp"
 #include "opinion_survey/reactions.hpp"
 #include "opinion_survey/types.hpp"
@@ -33,16 +34,6 @@ struct SurveyRequest {
     std::vector<std::string> policies;
     /** 使いたい軸 (任意)。 */
     std::vector<std::string> axes;
-};
-
-struct CallStats {
-    int calls = 0;
-    double costUsd = 0;
-    bool costKnown = true;
-    /** 指定したモデル (設定が空なら空 = LLM クライアントの既定)。 */
-    std::string requestedModel;
-    /** 応答が名乗ったモデル (名乗らないクライアントでは空)。途中で変われば最後のもの。 */
-    std::string reportedModel;
 };
 
 /** LLM に集団の割れ方を直接聞いた答え。割合は保存だけして、報告と画面には向きと幅を出す。 */
@@ -77,9 +68,7 @@ struct Writing {
 class Elicitor {
 public:
     Elicitor(persona_engine::LLMClient& llm, std::optional<std::string> model, int max_calls = 16)
-        : llm_(llm), model_(std::move(model)), max_calls_(max_calls) {
-        stats_.requestedModel = model_.value_or("");
-    }
+        : asker_(llm, std::move(model), max_calls) {}
 
     /** 1. 経験則表は空のまま返す。軸の stakes には concerns にある関心だけを書かせる。 */
     Plan design(const SurveyRequest& request, const std::vector<ConcernInfo>& concerns);
@@ -97,16 +86,18 @@ public:
      */
     std::vector<PolicyReactions> ask_reactions(const SurveyRequest& request, const Plan& plan, const std::vector<std::string>& samples);
 
-    const CallStats& stats() const { return stats_; }
+    const CallStats& stats() const { return asker_.stats(); }
 
 private:
     Json ask(const std::string& label, const std::string& system, const std::string& prompt,
-             const std::function<void(const Json&)>& accept);
-    persona_engine::LLMClient& llm_;
-    std::optional<std::string> model_;
-    int max_calls_;
-    CallStats stats_;
+             const std::function<void(const Json&)>& accept) {
+        return asker_.ask(label, system, prompt, accept);
+    }
+    JsonAsker asker_;
 };
+
+/** 関心の一覧を、指示文に載せる箇条書きにする。 */
+std::string concerns_text(const std::vector<ConcernInfo>& concerns);
 
 /** Spearman の順位相関 (同順位は平均順位)。どちらかが全部同じ値なら nullopt。 */
 std::optional<double> spearman(const std::vector<double>& a, const std::vector<double>& b);
