@@ -17,21 +17,10 @@ description: 配置・遭遇・技能・予測可能性を一回だけ比較し�
 応答は `{"ok":true,"result":{...}}`。失敗は `{"ok":false,"code":...,"error":...}` で、入力の誤り400 / LLM未設定503 / 時間切れ504 / LLMの結果が不正502。
 一般の議論へ代替しない。
 
-長い資料やアプリからの再利用には、既存の構成済み `LLMClient` を注入するTypeScript toolを使う。
-新サービスや秘密情報の読込は必要ない。
+アプリから再利用するときも、この HTTP の入口を呼ぶ。`references` と `playModel` もそのまま送れる。
+resultには検証済みの二つの配列だけが入る。ここから議論/学習/KG書込へ渡さない。
 
-```typescript
-import { checkLevelConsistency } from "./src/level-check/tool.js";
-import type { LevelCheckRequest } from "./src/level-check/contracts.js";
-
-// suppliedRequest: JSON入力を読む既存呼出元の責務。configuredLlm: 既存LLMClient。
-const result = await checkLevelConsistency(suppliedRequest as LevelCheckRequest, {
-  llm: configuredLlm,
-});
-// resultには検証済みの二つの配列だけ。ここから議論/学習/KG書込へ渡さない。
-```
-
-境界で実行時検証するため型アサーションで検証を省略しない。LLMの `invoke` は一回、
+サーバは受け取った JSON を境界で検証する。LLM の呼び出しは一回、
 `conversationOnly: true`、最大60秒。外部ツールを実行しない。診断失敗は例外で返り、空の適切判定にはならない。
 
 ## Elegantiaなどの資料
@@ -78,17 +67,17 @@ play_envelopeは数値幅だけなのでcauseDomain=unknown。実機の原因・
 
 ## 上限と例
 
-toolでは企画・比較各20,000文字、参照16件/各8,000文字、資料合計64,000文字。
+企画・比較は各20,000文字、参照16件/各8,000文字、資料合計64,000文字。
 事象32件、場面16件、各場面128結果、全体256結果。ID80文字、単位80文字。
 場面の適用ルール/配置/技能帯/情報/開始状態は各480文字、追加条件は8件/各512文字。
 LLMの各配列32件、所見本文各2,048文字、条件/未確認各16件。LLM JSONは128KiB。
 サーバが最大16件の数値所見と条件不足のgap、unknown比較のgap、観測不足のgapを合成する。
 最終JSONおよび整形済みの出力は512KiB以内。超過は切り捨てず明示エラー。
 
-`examples/request.json` は**架空の企画・架空のElegantia資料・架空の模型**を含むtool入力。
+`examples/request.json` は**架空の企画・架空のElegantia資料・架空の模型**を含む入力。
 画面ではlevelTextを「場面の説明」、baselineTextを「比べる場面」、references/playModelだけを「参考資料と数値の模型」へ貼り付ける。
 `examples/result.json` はその条件で想定される構造例で、実LLMやシミュレーションの実行記録ではない。
 採否を求めるときは、目指す体験や許容できる到達幅の基準も企画本文に書く。
 
-検証コードは `npm run test:level-check` と C++ の `level_check` のテストに登録済み。
+実装は `native/src/level_check/`、検証コードは C++ の `level_check` と `design_diagnostic` のテスト (`native/tests/`)。
 実行許可は作業ごとの指示に従う。仕様の正本は `spec/feature/level-check.md`。

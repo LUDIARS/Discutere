@@ -12,7 +12,7 @@
 
 ## 実装方針
 
-`src/level-check/` にPlay型、模型検証、play-envelope/play-findingsと専用prompt/toolを移す。共通の入力資料・所見・引用検証・単発LLM呼出に限り `src/design-diagnostic/` に抽出し、levelがmechanicsユースケースを呼ぶ依存は作らない。mechanics固有の型/入口はmechanicsに残す。
+`native/src/level_check/` にPlay型、模型検証、play-envelope/play-findingsと専用prompt/toolを移す。共通の入力資料・所見・引用検証・単発LLM呼出に限り `native/src/design_diagnostic/` に抽出し、levelがmechanicsユースケースを呼ぶ依存は作らない。mechanics固有の型/入口はmechanicsに残す。
 
 失敗時は専用入口で終了し、通常議論へ落とさない。外部URL取得は追加しない。
 

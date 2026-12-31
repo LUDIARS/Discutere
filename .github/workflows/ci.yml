@@ -71,7 +71,6 @@ jobs:
           npm run test:comment-history
           npm run test:visualize
           npm run test:persona-engine
-          npm run test:level-check
           npm run test:creator-insight
           npm run test:backup
           npm run test:flow
