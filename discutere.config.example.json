@@ -13,7 +13,7 @@
     "kuzuPath": "./data/discatier.kuzu"
   },
   "opinionSurvey": {
-    "$comment": "Di 2.0 アンケート型の意見分析 (/survey、spec/feature/opinion-survey/DESIGN.md)。従来の議論とは別の入口。enabled=false で画面と API を外す。model は空=議論と同じモデル。maxVoices は 1 回の調査で読む感想の目安 (0..400。貼り付けた感想は 200 件まですべて使い、残りの枠だけを既存の声の置き場から埋める。0 で置き場を見ない)。env: DISCUTERE_OPINION_SURVEY_ENABLED / _MODEL / _MAX_VOICES。",
+    "$comment": "Di 2.0 アンケート型の意見分析 (/survey、spec/feature/opinion-survey/DESIGN.md)。従来の議論とは別の入口。二段階の評価 (/engagement、TWO-STAGE.md) も同じ設定で動く。enabled=false で両方の画面と API を外す。model は空=議論と同じモデル。maxVoices は 1 回の調査で読む感想の目安 (0..400。貼り付けた感想は 200 件まですべて使い、残りの枠だけを既存の声の置き場から埋める。0 で置き場を見ない)。env: DISCUTERE_OPINION_SURVEY_ENABLED / _MODEL / _MAX_VOICES。",
     "enabled": true,
     "model": "",
     "maxVoices": 120

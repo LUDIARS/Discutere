@@ -139,6 +139,8 @@ struct PersonaConcern {
     double seek = 0;
     /** 悪くなる話への警戒。 */
     double guard = 0;
+    /** 一度で取り返しがつかなかった痛い目が残した不信。無ければ 0。二段階の評価だけが使う。 */
+    double scar = 0;
 };
 
 /** 擬似人格 1 体の癖。shift は RESPONDENT_AXES の順 (-1..1)。 */
@@ -151,6 +153,8 @@ struct PersonaTrait {
     std::vector<double> shift;
     /** 人生脚本の人格には無い (空)。 */
     std::vector<PersonaConcern> concerns;
+    /** 考えの固さ (0..1)。人生脚本の人格には無い (0)。二段階の評価だけが使う。 */
+    double rigidity = 0;
 };
 
 /** 感想 1 件を軸に当てはめた印。本文は持たない。 */
