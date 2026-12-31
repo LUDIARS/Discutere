@@ -80,7 +80,7 @@ std::vector<PersonaTrait> experience_traits(const std::vector<ExperiencePersona>
             return it == persona.concerns.end() ? 0.0 : (*it).*side;
         };
         PersonaTrait trait{persona.id, persona.name, source, persona.version, std::vector<double>(RESPONDENT_AXES.size(), 0.0),
-                           persona.concerns};
+                           persona.concerns, persona.rigidity};
         trait.shift[0] = care("novelty", &PersonaConcern::seek) - care("continuity", &PersonaConcern::guard);
         trait.shift[1] = -persona.rigidity;  // 考えの固い人格ほど、周りに合わせない。
         trait.shift[2] = care("continuity", &PersonaConcern::seek) + care("continuity", &PersonaConcern::guard) - care("novelty", &PersonaConcern::seek);
@@ -96,7 +96,7 @@ std::vector<ExperiencePersona> parse_bundled_experience(const Json& document) {
         ExperiencePersona persona{json_string(entry, "id"), json_string(entry, "name"), json_string(document, "version"), {},
                                   json_number(entry, "rigidity")};
         for (const auto& c : json_array(entry, "concerns"))
-            persona.concerns.push_back({json_string(c, "id"), json_number(c, "seek"), json_number(c, "guard")});
+            persona.concerns.push_back({json_string(c, "id"), json_number(c, "seek"), json_number(c, "guard"), json_number(c, "scar")});
         if (!persona.id.empty() && !persona.concerns.empty()) out.push_back(std::move(persona));
     }
     return out;
@@ -190,7 +190,7 @@ PersonaLoad load_personas(const integrations::HistrioClient& histrio, const std:
                 break;
             }
             ExperiencePersona persona{id, json_string(entry, "name"), reply.value->concernVersion, {}, reply.value->rigidity};
-            for (const auto& c : reply.value->concerns) persona.concerns.push_back({c.id, c.seek, c.guard});
+            for (const auto& c : reply.value->concerns) persona.concerns.push_back({c.id, c.seek, c.guard, c.scar});
             lived.push_back(std::move(persona));
         }
     }

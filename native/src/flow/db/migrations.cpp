@@ -459,6 +459,14 @@ const std::vector<FlowMigration>& flow_migrations() {
            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
          ))SQL",
           R"SQL(CREATE INDEX IF NOT EXISTS idx_opinion_survey_created ON opinion_survey(created_at))SQL"}},
+        // 二段階の評価 (spec/feature/opinion-survey/TWO-STAGE.md)。列は opinion_survey と同じ。
+        {"2026-12-31-opinion-engagement",
+         {R"SQL(CREATE TABLE IF NOT EXISTS opinion_engagement (
+           id TEXT PRIMARY KEY, topic TEXT NOT NULL, status TEXT NOT NULL, request_json TEXT NOT NULL,
+           plan_json TEXT, input_json TEXT, result_json TEXT, error TEXT,
+           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+         ))SQL",
+          R"SQL(CREATE INDEX IF NOT EXISTS idx_opinion_engagement_created ON opinion_engagement(created_at))SQL"}},
     };
     return migrations;
 }

@@ -33,6 +33,7 @@ LLM が呼ばれるのは **3 か所だけ** (①分類器 / ②ファシリテ�
 > コスト計測の仕様はそちらを参照。
 >
 > **アンケート型の意見分析 (Di 2.0)** は議論とは別の入口 [feature/opinion-survey/DESIGN.md](./feature/opinion-survey/DESIGN.md)。
+> 候補の作品を「初見の好み → 仕様までのハマり度」の二段階で比べる評価は [feature/opinion-survey/TWO-STAGE.md](./feature/opinion-survey/TWO-STAGE.md)。
 
 ---
 

@@ -96,6 +96,13 @@ install(TARGETS discutere-server RUNTIME DESTINATION bin)
 # 常駐サーバと別のプロセスで動く部品 (仕様書の抽出、常駐ワーカーの知らせ)。サーバと同じ bin に置く。
 add_subdirectory(sidecar)
 
+# 二段階の評価を「全員 深く分析」と比べる道具。ふだんのビルドでは作らない (spec/feature/opinion-survey/TWO-STAGE.md §7)。
+add_executable(discutere-engagement-conditions EXCLUDE_FROM_ALL tools/engagement_conditions.cpp)
+target_link_libraries(discutere-engagement-conditions PRIVATE di_app)
+di_target_warnings(discutere-engagement-conditions)
+di_harden(discutere-engagement-conditions)
+set_target_properties(discutere-engagement-conditions PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()
