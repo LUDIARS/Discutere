@@ -269,7 +269,7 @@ bool WorkerPool::register_port(const std::string& worker_id, std::int64_t lictor
         rt->lictorPort = lictor_port;
         rt->lictorPid = lictor_pid;
         rt->readyAt.reset();
-        // register.mjs の POST が来た時点でワーカーの TUI はまだ「登録完了」を生成中。
+        // discutere-worker register の POST が来た時点でワーカーの TUI はまだ「登録完了」を生成中。
         // registerSettleMs 経過後に readyAt を設定して dispatch を解禁する (busy な TUI へのキー注入を防ぐ)。
         const std::uint64_t generation = state_->generation_of(worker_id);
         std::weak_ptr<State> weak = state_;

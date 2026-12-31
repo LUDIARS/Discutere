@@ -4,20 +4,22 @@ Discutere の `backend=worker-pool` で spawn される各ペルソナワーカ�
 (`lictor claude --model <m> --permission-mode acceptEdits`) の **cwd** がここ。
 
 ワーカーを Discutere 本体リポの heavy な開発ルールから隔離し、
-専用の `.claude/settings.json` (edit-mode + node スクリプトの allow-list) だけを効かせる。
+専用の `.claude/settings.json` (edit-mode + `discutere-worker` の allow-list) だけを効かせる。
 
 ## 構成
 
 ```
 worker-home/
 ├── .claude/
-│   └── settings.json     # defaultMode=acceptEdits + register/send スクリプトを allow-list
-├── scripts/
-│   ├── register.mjs      # 起動直後の自己 register (旧: 生 curl)
-│   └── send.mjs          # 1 ターンの発話を POST   (旧: 生 curl)
+│   └── settings.json     # defaultMode=acceptEdits + register / send を allow-list
 ├── replies/              # ワーカーが書く返信 JSON (gitignore)
 └── README.md
 ```
+
+登録と送信は、サーバと一緒にビルドされる `native/build/bin/discutere-worker` が行う (ソースは `native/sidecar/worker_home/`)。
+
+- `../native/build/bin/discutere-worker register` … 起動直後の自己 register
+- `../native/build/bin/discutere-worker send replies/<reqId>.reply.json` … 1 ターンの発話を POST
 
 ## なぜ curl をやめたか
 
@@ -25,12 +27,12 @@ worker-home/
 「内部オーケストレーション (127.0.0.1:3100) への POST + ファイル指示の自走」を
 プロンプトインジェクションとみなして遮断した。議論ワーカーに特殊な権限は不要なので:
 
-1. curl → **allow-list 済みの node スクリプト** (`register.mjs` / `send.mjs`) に置換。
+1. curl → **allow-list 済みの専用コマンド** (`discutere-worker register` / `send`) に置換。
 2. 起動を auto-mode ではなく **edit-mode (`acceptEdits`)** に変更。
 3. mode と許可スクリプトを **`.claude/settings.json`** で宣言。
 4. claude の cwd をこの専用ディレクトリにして、専用 `.claude` を効かせる。
 
-## scripts が使う環境変数 (spawner / Lictor sidecar が注入)
+## discutere-worker が使う環境変数 (spawner / Lictor sidecar が注入)
 
 | 変数 | 用途 |
 |---|---|
@@ -51,6 +53,8 @@ New-Item -ItemType Directory -Force "worker-home\.claude" | Out-Null
 Copy-Item "worker-home\settings.template.json" "worker-home\.claude\settings.json"
 ```
 
+テンプレートの許可の行が変わったとき (2026-12-31 に `node scripts/*.mjs` から `discutere-worker` へ変更) は、コピーし直す。
+
 （`settings.template.json` の `_README` キーは Claude Code が無視するので、コピー後そのままでも動く。
 気になるなら `_README` 行だけ削ってもよい。）
 
@@ -61,10 +65,8 @@ Copy-Item "worker-home\settings.template.json" "worker-home\.claude\settings.jso
   "permissions": {
     "defaultMode": "acceptEdits",
     "allow": [
-      "Bash(node scripts/register.mjs)",
-      "Bash(node ./scripts/register.mjs)",
-      "Bash(node scripts/send.mjs:*)",
-      "Bash(node ./scripts/send.mjs:*)"
+      "Bash(../native/build/bin/discutere-worker register)",
+      "Bash(../native/build/bin/discutere-worker send:*)"
     ]
   }
 }

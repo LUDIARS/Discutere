@@ -1,5 +1,5 @@
 // src/flow/spec-source.ts の移植の確認 (tests/flow/spec-source.test.ts と src/flow/spec-source.test.ts の観点 + golden)。
-// PDF/DOCX/PPTX/XLSX/DOC はサイドカー。抽出関数を差し替えた経路の確認と、実際のサイドカー (node) を使う確認を両方する。
+// PDF/DOCX/PPTX/XLSX/DOC はサイドカー。抽出関数を差し替えた経路の確認と、実際のサイドカー (discutere-spec-extract) を起動する確認を両方する。
 #include "check.hpp"
 
 #include <chrono>
@@ -91,11 +91,6 @@ std::string stored_zip(const std::vector<std::pair<std::string, std::string>>& e
     u16(e, static_cast<unsigned>(entries.size())); u16(e, static_cast<unsigned>(entries.size()));
     u32(e, static_cast<std::uint32_t>(central.size())); u32(e, static_cast<std::uint32_t>(locals.size())); u16(e, 0);
     return locals + central + e;
-}
-
-bool node_available() {
-    const auto root = env::get("DI_REPO_ROOT");
-    return root && fs::is_dir(*root + "/node_modules/tsx");
 }
 
 } // namespace
@@ -273,13 +268,7 @@ TEST_CASE("GitHub contents API: base64 file, directory, too large, errors") {
     CHECK_EQ(*info.defaultBranch, std::string("main"));
 }
 
-TEST_CASE("real sidecar: PPTX / XLSX through node, labels rewritten, input bounds") {
-    if (!node_available()) {
-        std::cout << "  (node / tsx not available; skip)\n";
-        return;
-    }
-    const auto repo_root = env::get("DI_REPO_ROOT");
-    env::set_for_test("DISCUTERE_REPO_ROOT", repo_root ? std::optional<std::string_view>(*repo_root) : std::nullopt);
+TEST_CASE("real sidecar: PPTX / XLSX / PDF in another process, labels, input bounds") {
     const std::string pptx = stored_zip({{"ppt/slides/slide2.xml", "<a:t>二枚目 &amp; 続き</a:t>"},
                                          {"ppt/slides/slide1.xml", "<a:t>一枚目</a:t>"},
                                          {"ppt/notesSlides/notesSlide1.xml", "<a:t>注記</a:t>"}});
@@ -296,7 +285,8 @@ TEST_CASE("real sidecar: PPTX / XLSX through node, labels rewritten, input bound
     // 上限を超える入力はサイドカーを起動せずに拒否する
     CHECK(str::contains(message_of([&] { extract_spec_text_from_bytes(std::string(kMaxSpecSidecarInputBytes + 1, 'x'), "a.pdf"); }),
                         "大きすぎます"));
-    env::set_for_test("DISCUTERE_REPO_ROOT", std::nullopt);
+    const auto pdf = fs::read_file(fs::join(test::fixtures_dir(), "spec_extract/spec.pdf"));
+    CHECK(str::contains(extract_spec_text_from_bytes(pdf.value(), "企画.pdf"), "連鎖パズルの仕様書"));
 }
 
 DI_TEST_MAIN()

@@ -30,7 +30,7 @@ struct PoolLogger {
 /** 1 ターンの callback 結果 (発話本文 + 任意の token usage)。 */
 struct DispatchResult {
     std::string text;
-    /** worker-home の send.mjs が transcript から拾った token (任意, #135)。 */
+    /** discutere-worker send が transcript から拾った token (任意, #135)。 */
     std::optional<TokenUsage> usage;
 };
 

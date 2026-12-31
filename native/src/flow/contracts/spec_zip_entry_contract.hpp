@@ -1,7 +1,6 @@
 #pragma once
-// src/flow/contracts/spec-zip-entry.contract.ts の移植: 仕様書 ZIP の 1 エントリ展開 (inflateZipEntry) の契約。
-// ZIP の展開そのものは Node のサイドカー (native/sidecar/spec-extract.ts) が行い、そこでは TS の契約がそのまま効く。
-// C++ 側では同じ判定を関数として持つ (サイドカーの結果の検査・テストに使う)。
+// 仕様書 ZIP の 1 エントリ展開 (inflateZipEntry) の契約。
+// ZIP の展開は native/sidecar/spec_extract/zip_archive が行い、展開のたびに post を確かめる。
 #include <cstddef>
 #include <string>
 #include <string_view>

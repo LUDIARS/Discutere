@@ -4,10 +4,8 @@
   "permissions": {
     "defaultMode": "acceptEdits",
     "allow": [
-      "Bash(node scripts/register.mjs)",
-      "Bash(node ./scripts/register.mjs)",
-      "Bash(node scripts/send.mjs:*)",
-      "Bash(node ./scripts/send.mjs:*)"
+      "Bash(../native/build/bin/discutere-worker register)",
+      "Bash(../native/build/bin/discutere-worker send:*)"
     ],
     "deny": [],
     "ask": []

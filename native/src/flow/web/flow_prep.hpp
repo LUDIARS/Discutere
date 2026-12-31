@@ -51,7 +51,7 @@ struct FlowWebDeps {
     SpecSidecarExtractor specExtractor;
     /** gh auth token (既定 get_github_cli_token)。 */
     std::function<std::optional<std::string>()> githubToken;
-    /** Notion のクロール (既定 Canalis サイドカー)。 */
+    /** Notion のクロール (既定 Canalis C++ 版)。 */
     NotionUrlCrawler notionCrawler;
     /** Anatomia CLI (既定 default_anatomia_cli_runner)。 */
     anatomia::AnatomiaCliRunner anatomiaRunner;

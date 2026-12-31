@@ -4,7 +4,7 @@
 
 ## Optional tool setup
 
-The repository CLI and the document and archive sidecars use Node.js. For these features, install Git, the Node.js version in `.nvmrc` and npm. Run the following from the repository root.
+The repository CLI uses Node.js. The server itself does not. To use the CLI, install Git, the Node.js version in `.nvmrc` and npm. Run the following from the repository root.
 
 ```sh
 git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum

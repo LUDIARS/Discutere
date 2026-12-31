@@ -214,15 +214,11 @@ std::string decode_utf8_like_textdecoder(std::string_view bytes) {
 }
 
 std::string run_spec_extract_sidecar(const std::string& bytes, const std::string& file_name, const std::string& label) {
-    Json input = Json::object();
-    input["fileName"] = file_name;
-    input["label"] = label;
-    input["base64"] = crypto::base64_encode(bytes);
     sidecar::Options o;
     o.timeout = std::chrono::milliseconds(120'000);
     o.max_output = 32u << 20;
-    const auto r = sidecar::run("spec-extract.ts", input, o);
-    if (!r.ok) fail(r.error);
+    const auto r = sidecar::run("discutere-spec-extract", {spec_ext(file_name).substr(1)}, bytes, o);
+    if (!r.ok) fail(label + ": " + r.error);
     if (!r.result.is_object() || !r.result.contains("text") || !r.result["text"].is_string())
         fail(label + ": sidecar returned no text");
     return r.result["text"].get<std::string>();

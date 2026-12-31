@@ -18,6 +18,8 @@ std::map<std::string, std::string> snapshot();
 void set_for_test(std::string_view name, std::optional<std::string_view> value);
 /** 現在の作業ディレクトリ (UTF-8)。 */
 std::string cwd();
+/** 動いている実行ファイルの絶対パス (UTF-8)。分からなければ空。 */
+std::string executable_path();
 /** 現在のプロセス ID。 */
 std::int64_t pid();
 

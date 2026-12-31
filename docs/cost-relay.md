@@ -65,7 +65,7 @@ worker-pool backend(常駐 Lictor ワーカー)は utterance callback で usage 
 1. ワーカー spawn 時に `LICTOR_PIN_TRANSCRIPT=1` を渡す(`worker-pool/spawner.ts`)。
 2. Lictor は Concordia 無効でも `--session-id` でセッションを固定し、その transcript JSONL
    の絶対パスを `LICTOR_TRANSCRIPT_FILE` として wrapped Claude の env に公開する(Lictor `wrap.ts`)。
-3. ワーカーが 1 ターンごとに `node scripts/send.mjs` を実行する際、`worker-home/scripts/usage.mjs`
+3. ワーカーが 1 ターンごとに `discutere-worker send` を実行する際、`native/sidecar/worker_home/usage.cpp`
    が transcript の assistant `message.usage` のうち**前回 send 以降に増えた分(デルタ)**を合算し、
    callback body の `usage` に載せる。デルタはカーソル(`<transcript>.di-usage-cursor`)で持ち越し、
    各 assistant 行を一度だけ計上する(`llm_call_log` は SUM 集計なので累積を送ると二重計上になる)。

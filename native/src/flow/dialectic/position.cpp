@@ -144,7 +144,7 @@ GeneratedPosition generate_position(persona_engine::LLMClient& llm, const Genera
                                       : issue.title + " に" + (stance == "pro" ? "賛成" : "反対") + "の立場を取る";
         GeneratedPosition p;
         p.claim = claim;
-        p.grounds.push_back({ground_id(stance, 0), claim, "unchallenged", {}, {}, {}, {}});
+        p.grounds.push_back({ground_id(stance, 0), claim, "unchallenged", {}, {}, {}, {}, {}});
         if (persona.valueAxis && !persona.valueAxis->empty()) p.values.push_back(*persona.valueAxis);
         p.text = claim;
         p.groundTexts = {claim};
@@ -163,7 +163,7 @@ GeneratedPosition generate_position(persona_engine::LLMClient& llm, const Genera
         if (head.empty()) head = issue.title;
         GeneratedPosition p;
         p.claim = head;
-        p.grounds.push_back({ground_id(stance, 0), head, "unchallenged", {}, {}, {}, {}});
+        p.grounds.push_back({ground_id(stance, 0), head, "unchallenged", {}, {}, {}, {}, {}});
         p.text = text.empty() ? issue.title : text;
         p.groundTexts = {head};
         p.degraded = true;

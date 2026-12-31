@@ -56,7 +56,7 @@ std::map<std::string, std::string> build_worker_environment(const std::map<std::
     env["LICTOR_DISABLE_CONCORDIA"] = "1";
     env["DI_WORKER_ID"] = args.worker.id;
     env["DI_CALLBACK_URL"] = args.cfg.callbackBaseUrl;
-    // Lictor に session-id 固定 + transcript path 公開を依頼する (send.mjs が usage を回収する)。
+    // Lictor に session-id 固定 + transcript path 公開を依頼する (discutere-worker send が usage を回収する)。
     env["LICTOR_PIN_TRANSCRIPT"] = "1";
     if (auto gb = resolve_git_bash(args.cfg.gitBashPath)) env["CLAUDE_CODE_GIT_BASH_PATH"] = *gb;
     // 親 (この Discutere を起動した Lictor/Concordia) のラップ情報を子に持ち込まない。

@@ -1,4 +1,4 @@
-# lorica_applied.compile_commands: compile_commands.json の全エントリのうち Discutere のビルド単位 (di_* と discutere-server)
+# lorica_applied.compile_commands: compile_commands.json の全エントリのうち Discutere のビルド単位 (di_* と discutere-*)
 # について、Lorica が付けるフラグが入っていて、打ち消すフラグが無いことを確かめる (cmake -P。Python に頼らない)。
 # 引数は tests/lorica_applied/CMakeLists.txt が -D で渡す:
 #   COMPILE_COMMANDS  compile_commands.json の場所
@@ -87,7 +87,7 @@ foreach(i RANGE ${last})
   if(output MATCHES "(^|/)CMakeFiles/([^/]+)\\.dir/")
     set(target "${CMAKE_MATCH_2}")
   endif()
-  if(NOT target MATCHES "^(di_[A-Za-z0-9_]+|discutere-server)$")
+  if(NOT target MATCHES "^(di_[A-Za-z0-9_]+|discutere-(server|spec-extract|worker))$")
     string(FIND "${file}" "${SOURCE_DIR}/src/" in_src)
     string(FIND "${file}" "${SOURCE_DIR}/tests/" in_tests)
     if(in_src EQUAL 0 OR in_tests EQUAL 0)

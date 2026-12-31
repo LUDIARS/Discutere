@@ -68,6 +68,9 @@ if(WIN32)
 endif()
 di_target_warnings(di_infra)
 di_harden(di_infra SERVER)
+# Canalis は Beast の分離コンパイル単位 (di_infra の beast_src.cpp) を自分では持たない。前から順に解決するリンカ
+# (GNU ld) のために、Canalis の後ろに di_infra が並ぶことを依存として書く。
+target_link_libraries(canalis_infra INTERFACE di_infra)
 
 # app: TS の src/ を写したモジュール群 (base / infra / main.cpp 以外の全 .cpp)。
 file(GLOB_RECURSE DI_APP_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp)
@@ -89,6 +92,9 @@ di_harden(discutere-server SERVER)
 set_target_properties(discutere-server PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
   RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin" RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin")
 install(TARGETS discutere-server RUNTIME DESTINATION bin)
+
+# 常駐サーバと別のプロセスで動く部品 (仕様書の抽出、常駐ワーカーの知らせ)。サーバと同じ bin に置く。
+add_subdirectory(sidecar)
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

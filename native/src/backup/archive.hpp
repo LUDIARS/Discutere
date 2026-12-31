@@ -1,9 +1,8 @@
 #pragma once
-// 学習データの tar.gz アーカイブ生成。移植元 src/backup/archive.ts。
-// tar を自作しないため、作成そのものは Node のサイドカー (native/sidecar/backup-archive.ts) で行う。
+// 学習データの tar.gz アーカイブ生成。
+// 見出しは backup/tar_format、圧縮は infra/deflate (Boost.Beast の zlib)。本文は 256KiB ずつ流し、全体をメモリに載せない。
 // Discatier KG + persona-engine.db + discutere.db を 1 本の tar.gz にまとめる。
 // 存在しないターゲットは skip し、最低 1 件あればアーカイブする。cwd 相対パスで格納する。
-#include <chrono>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -30,12 +29,12 @@ struct CreateArchiveResult {
     std::vector<std::string> skipped;
 };
 
-/** アーカイブ作成の期限 (KG は数百 MB になるので長め)。 */
-inline constexpr std::chrono::minutes kArchiveTimeout{30};
-
 Json to_json(const CreateArchiveResult& r);
 
-/** 失敗 (対象が 1 件も無い・サイドカーの失敗・期限切れ) は std::runtime_error。 */
+/**
+ * 失敗 (対象が 1 件も無い・読めない・書けない・読んでいる間に縮んだ) は std::runtime_error。失敗したら作りかけの
+ * outFile は消す。outFile 自身が対象のディレクトリの中にあるときは入れない。
+ */
 CreateArchiveResult create_archive(const CreateArchiveArgs& args);
 
 } // namespace di::backup

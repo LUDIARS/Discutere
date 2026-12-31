@@ -201,7 +201,6 @@ TEST_CASE("gate: gaps 空ならテーマで学習・複数ソース横断・craw
         CHECK_EQ(r.importedTotal, 10);
     }
     {
-        Growing voices;
         std::vector<std::string> warns;
         ScriptLlm llm({eval_json("sparse", Json::array({Json{{"aspect", "a"}, {"query", "q"}}})), eval_json("rich")});
         InformationGateDeps d;

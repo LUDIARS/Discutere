@@ -104,13 +104,13 @@ GeneratedSynthesis generate_synthesis(persona_engine::LLMClient& llm, const Gene
     const auto result = llm.invoke(call);
     if (!result.ok) {
         if (args.warn) args.warn("Synthesis 生成 LLM エラー: " + result.error + " — 空候補で degrade (折衷扱い)");
-        return {args.positionA.claim + " と " + args.positionB.claim + " の統合案は生成できませんでした", {}, {}, std::nullopt, true};
+        return {args.positionA.claim + " と " + args.positionB.claim + " の統合案は生成できませんでした", {}, {}, std::nullopt, true, {}};
     }
     const auto obj = extract_json_object(result.text);
     const Json& text = obj ? field(*obj, "text") : field(Json(), "text");
     if (!obj || !text.is_string() || str::trim(text.get<std::string>()).empty()) {
         if (args.warn) args.warn("Synthesis 生成 JSON パース失敗 — 全文を折衷候補として受理 (degrade)");
-        return {str::trim(result.text), {}, {}, std::nullopt, true};
+        return {str::trim(result.text), {}, {}, std::nullopt, true, {}};
     }
     const Json& elev = field(*obj, "elevates");
     std::optional<std::string> elevates;

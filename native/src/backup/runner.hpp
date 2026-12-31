@@ -1,7 +1,7 @@
 #pragma once
 // 学習データバックアップの実行 + 月次スケジューラ (src/backup/runner.ts)。
 //
-// - run_backup(): tar.gz 化 (サイドカー) → S3 push (SigV4) → state 更新。手動 (slash / npm script) と
+// - run_backup(): tar.gz 化 (backup/archive) → S3 push (SigV4) → state 更新。手動 (slash / npm script) と
 //   自動 (scheduler) の両方から呼ぶ単一エントリ。
 // - start_backup_scheduler(): config.backup.enabled なら、起動 30 秒後に overdue 判定で 1 回 +
 //   以後 24h tick (di::global_scheduler) で intervalDays (既定 30 = 月次) 経過ごとに run_backup。

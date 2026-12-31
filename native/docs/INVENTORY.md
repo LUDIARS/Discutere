@@ -43,9 +43,9 @@
 | @ludiars/vestigium | (submodule) | 15 | JSONL ログ | 置き換え | JSONL 書き出し・日次切替・保持期限を C++ で実装 (pino/zod 不要) |
 | fundamentum | (submodule) | 1 | 議論 export (content-addressed) | 置き換え | SHA-256 と JSON 正規化のみ。OpenSSL で移植 |
 | @ludiars/canalis | (submodule) | 5 (playwright 含む) | Notion/公開ページのクロール | 置き換え | Canalis の C++ 版 (`lib/canalis/native`) を直接リンクする (`flow/notion_canalis.cpp`)。導入済みの Edge / Chrome を使い、playwright は要らない (Discutere #266) |
-| pdf-parse | 2.4.5 | 13 | 仕様書 PDF 抽出 | **Node のまま** | 複雑な外部形式。サイドカー |
-| mammoth | 1.12.2 | 26 | 仕様書 DOCX 抽出 | **Node のまま** | 複雑な外部形式。サイドカー |
-| tar | 7.5.22 | 6 | バックアップ tar.gz 作成 | **Node のまま** | 指示書により自作しない。サイドカー |
+| pdf-parse | 2.4.5 | 13 | 仕様書 PDF 抽出 | 置き換え (2026-12-31) | PDFium 161.0.8218 を別プロセスの `discutere-spec-extract` で使う (`sidecar/spec_extract/pdf_text`) |
+| mammoth | 1.12.2 | 26 | 仕様書 DOCX 抽出 | 置き換え (2026-12-31) | 本文の文字だけなので、同じ範囲を読む字句読みを書いた (`sidecar/spec_extract/docx_text`) |
+| tar | 7.5.22 | 6 | バックアップ tar.gz 作成 | 置き換え (2026-12-31) | 書くのは ustar + pax の見出しだけ (`backup/tar_format`)。圧縮は Boost.Beast の zlib |
 | kuzu | 0.11.3 | 41 | (CLI スクリプトのみ) | 常駐サーバから不要になった | サーバは使わない。CLI は Node のまま |
 | ws (推移, 直接 import) | 8.21.3 | — | Slack Socket Mode | 置き換え | Beast WebSocket |
 | zod (推移, 直接 import) | 3.25.76 | — | 入力検証 | 置き換え | 手書きの検証関数 |
@@ -112,16 +112,22 @@ Node の単一スレッド + Promise を、C++ では次の形にする。
 | CORS | `frontendUrl` のみ許可, credentials | 同じ |
 | startup guard | production で botToken 等必須 / dev default 秘密を拒否 | 同じ |
 | 子プロセス | `@ludiars/one-shot` (shell:false, API キー系 env を遮断) | `posix_spawn` / `CreateProcessW` に引数配列。env 遮断も同じ |
-| ZIP 展開上限 (PR #3487) | spec-source の上限 | 仕様書抽出は Node サイドカーのまま (同じ上限) |
+| ZIP 展開上限 (PR #3487) | spec-source の上限 | `sidecar/spec_extract/zip_archive` で同じ上限 (使う部品だけを展開する) |
 
 C++ で新しく付けるもの: 全外部入力 (HTTP 本文・WS フレーム・外部 HTTP 応答・子プロセス出力・JSON) への
 `lorica::input_budget` 課金、全 target への `lorica_harden_target()`、外部 I/O の期限と同時実行上限、
 利用者が指定する URL への SSRF 対策 (解決した IP を検査して固定する)。
 
-## 6. Node のまま残すもの (サイドカー / CLI)
+## 6. Node のまま残したもの (2026-10-29 時点) と、その後
 
-| 機能 | 理由 | 呼び方 |
-|---|---|---|
-| 仕様書の抽出 (PDF/DOCX/XLSX/PPTX/ZIP) `flow/spec-source.ts` | 複雑な外部形式 (指示書 5) | `native/sidecar/di-sidecar.ts` を引数配列で起動 (JSON in/out, 期限・出力上限) |
-| バックアップの tar.gz 作成 | 指示書 5 (`tar`) | 同上。S3 送信 (SigV4) は C++ |
-| `scripts/*.ts` と CLI 専用モジュール (80 ファイル) | 常駐サーバではない | 変更なし |
+最初の移植では、仕様書の抽出 (PDF / DOCX / XLSX / PPTX) とバックアップの tar.gz 作成を Node のサイドカーに残した。
+2026-12-31 に両方を C++ へ移し、常駐サーバは Node.js なしで動く。移植前との違い:
+
+| 対象 | 違い |
+|---|---|
+| PDF | 抽出器が pdf.js から PDFium に変わったので、空白と改行の入り方が変わることがある。文字の無い PDF (画像だけ) は「本文が空」で失敗する (前はページ番号の行だけを本文として返していた) |
+| DOCX | 本文の範囲は同じ。記号フォントの文字 (`w:sym`) は落とす |
+| PPTX / XLSX | 使う部品だけを展開する。画像などが大きくても上限に掛からない |
+| tar.gz | 所有者を書かないのは同じ。ファイルの権限は 644 / 755 に揃える |
+
+`scripts/*.ts` (運用の CLI) は常駐サーバの一部ではなく、ここの対象外。

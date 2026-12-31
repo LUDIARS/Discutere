@@ -1,6 +1,7 @@
 #pragma once
 // Anatomia CLI アクセス (I/O 境界。src/flow/anatomia/client.ts の移植)。
-// `node <binPath> domains list --json` を引数配列で起動してドメインカードを取得する (シェルを経由しない)。
+// `<binPath> domains list --json` を引数配列で起動してドメインカードを取得する (シェルを経由しない)。
+// binPath が .mjs / .js のとき (Anatomia の Node 版) だけ node を通す。
 // カードが無ければ (autoDraft) `domains draft` で下地を作ってから再取得する。
 // node の場所は env DISCUTERE_NODE (既定 "node")。TS の process.execPath に当たる。
 #include <chrono>
@@ -21,7 +22,7 @@ struct CliResult {
 
 /**
  * CLI 実行ランナー (テストで差し替えるための DI 境界)。
- * binPath を第 1 引数に、残りを CLI サブコマンド引数として実行する。cwd は Anatomia home。
+ * binPath に CLI サブコマンド引数を付けて実行する。cwd は Anatomia home。
  * 起動できなければ std::runtime_error。
  */
 using AnatomiaCliRunner =

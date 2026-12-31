@@ -15,6 +15,19 @@ std::string default_sibling_bin() {
     return fs::resolve(fs::join(fs::join(fs::join(fs::join(env::cwd(), ".."), "Anatomia"), "bin"), "anatomia.mjs"));
 }
 
+/** Node で動かす版 (bin/anatomia.mjs) か。それ以外は、そのまま起動できる実行ファイルとして扱う。 */
+bool is_node_script(const std::string& bin_path) {
+    const std::string ext = fs::extension_lower(bin_path);
+    return ext == ".mjs" || ext == ".js";
+}
+
+/** 登録簿 (`<home>/.anatomia/projects.json`) のあるディレクトリ。bin の親から上へ探し、無ければ `<root>/bin/<file>` とみなす。 */
+std::string anatomia_home_of(const std::string& bin_path) {
+    for (std::string dir = fs::dirname(bin_path), up = fs::dirname(dir); up != dir; dir = up, up = fs::dirname(dir))
+        if (fs::is_dir(fs::join(up, ".anatomia"))) return up;
+    return fs::dirname(fs::dirname(bin_path));
+}
+
 std::vector<std::string> source_args(const AnatomiaSource& source) {
     if (source.kind == AnatomiaSource::Kind::project) {
         if (str::trim(source.value).empty()) throw std::runtime_error("Anatomia source.project が空です");
@@ -47,7 +60,7 @@ Json to_json(const AnatomiaDomainCard& card) {
 CliResult default_anatomia_cli_runner(const std::string& bin_path, const std::vector<std::string>& args,
                                       std::chrono::milliseconds timeout, const std::string& cwd) {
     proc::Options options;
-    options.argv.push_back(env::get_nonempty("DISCUTERE_NODE").value_or("node"));
+    if (is_node_script(bin_path)) options.argv.push_back(env::get_nonempty("DISCUTERE_NODE").value_or("node"));
     options.argv.push_back(bin_path);
     options.argv.insert(options.argv.end(), args.begin(), args.end());
     options.cwd = cwd;
@@ -95,8 +108,7 @@ std::vector<AnatomiaDomainCard> fetch_anatomia_domains(const AnatomiaSource& sou
                                  " (flow.anatomia.binPath / DISCUTERE_ANATOMIA_BIN を設定してください)");
 
     const auto src = source_args(source);
-    // Anatomia home はプロジェクト登録簿 (`<home>/.anatomia/projects.json`) の場所。binPath = <root>/bin/anatomia.mjs。
-    const std::string anatomia_home = fs::dirname(fs::dirname(bin_path));
+    const std::string anatomia_home = anatomia_home_of(bin_path);
 
     auto with_src = [&](const char* verb) {
         std::vector<std::string> args{"domains", verb};
