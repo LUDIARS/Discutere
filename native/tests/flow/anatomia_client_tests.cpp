@@ -74,6 +74,26 @@ TEST_CASE("list is parsed (cards without name dropped) and args / cwd are built 
     CHECK_EQ(r.cwds[0], fs::dirname(fs::dirname(opts.binPath)));
 }
 
+TEST_CASE("登録簿の場所は bin の親から上へ探し、無ければ <root>/bin/<file> とみなす") {
+    Recorder r;
+    r.list_outputs = {kResponse};
+    FetchAnatomiaDomainsOpts opts;
+    opts.runner = r.runner();
+    const std::string root = temp_dir() + "/built";
+    fs::ensure_dir(root + "/.anatomia");
+    opts.binPath = root + "/native/build/bin/anatomia";
+    fs::write_file_atomic(opts.binPath, "x");
+    fetch_anatomia_domains(AnatomiaSource::project("pagus"), opts);
+    CHECK_EQ(r.cwds[0], root);
+}
+
+#ifndef _WIN32
+TEST_CASE("拡張子が .mjs / .js でない bin は、node を通さずに起動する") {
+    const auto result = default_anatomia_cli_runner("/bin/echo", {"domains", "list"}, std::chrono::seconds(10), "/");
+    CHECK_EQ(result.stdout_text, "domains list\n");
+}
+#endif
+
 TEST_CASE("repoPath source becomes --repo") {
     Recorder r;
     r.list_outputs = {kResponse};
@@ -137,7 +157,7 @@ TEST_CASE("fail fast: exit!=0 / broken JSON / missing domains / missing bin") {
 TEST_CASE("default runner: argv array via DISCUTERE_NODE, exit code, timeout and missing executable") {
     // DISCUTERE_NODE を /bin/sh にして、bin 引数の位置に置いたスクリプトを実行させる (シェル経由ではなく argv 配列)。
     const std::string dir = temp_dir();
-    const std::string script = dir + "/root/bin/fake.sh";
+    const std::string script = dir + "/root/bin/fake.mjs";
     fs::write_file_atomic(script,
                           "if [ \"$2\" = list ]; then printf '%s' '{\"dir\":\"d\",\"domains\":[{\"name\":\"N\",\"description\":\"$1\"}]}'; "
                           "elif [ \"$2\" = slow ]; then sleep 5; else exit 3; fi\n");

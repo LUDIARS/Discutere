@@ -11,6 +11,7 @@
 | `native/src/flow/` | 議論の進行と Web 画面 |
 | `native/src/core/` | ゲームの知識と議論の操作 |
 | `native/src/api/` | HTTP リクエストの処理 |
-| `scripts/` と `native/sidecar/` | CLI ツール、文書抽出、アーカイブ作成の補助 |
+| `native/sidecar/` | 補助の実行ファイル (文書抽出、常駐ワーカーの登録・送信) |
+| `scripts/` | CLI ツール (Node.js) |
 
 ビルドは[セットアップ](setup.ja.md)、データの復旧は[バックアップの復元](spec-fragments.ja.md#バックアップの復元)を参照する。

@@ -1,7 +1,7 @@
 #pragma once
 // 常駐ワーカー callback endpoint (内部用。src/api/worker.ts)。
 //
-// ワーカー (Lictor セッション) が worker-home の node スクリプト (scripts/{register,send}.mjs) から叩く:
+// ワーカー (Lictor セッション) が discutere-worker (native/sidecar/worker_home) から叩く:
 //   - POST /internal/worker/register  { workerId, lictorPort, lictorPid? } : 起動時の自己登録
 //   - POST /internal/worker/utterance { reqId, workerId, text, usage? }   : 1 ターンの発話
 //
@@ -22,7 +22,7 @@ namespace di::api {
 void set_worker_pool(std::shared_ptr<persona_engine::worker_pool::WorkerPool> pool);
 
 /**
- * callback body の usage (send.mjs が transcript から拾った token) を既知の数値フィールドだけに絞って TokenUsage 化する (#135)。
+ * callback body の usage (discutere-worker が transcript から拾った token) を既知の数値フィールドだけに絞って TokenUsage 化する (#135)。
  * 未知/非数値は捨てる。トークンが 1 つも無ければ nullopt。テスト用に公開。
  */
 std::optional<persona_engine::TokenUsage> pick_usage(const Json& raw);

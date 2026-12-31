@@ -17,8 +17,16 @@ Discutere の常駐サーバ (C++20)。Node.js 版 (`src/index.ts`) から移し
 | Lorica | commit 5e8281b (`5e8281b0e60fa16f814e16eaa620715937e8618d`) | submodule `lib/lorica` (gitlink)。`DiDependencies.cmake` の `DI_LORICA_COMMIT` と照合 |
 | Lapilli | commit f4aa7d5 | submodule `lib/lapilli` の `Lapilli::one_shot` |
 | OpenSSL | 3.x | システム |
+| PDFium (仕様書の PDF 抽出だけ) | 161.0.8218 | URL_HASH SHA256 (NuGet の `bblanchon.PDFium.*`、ビルド済みの共有ライブラリ) |
 
-Node のまま残す機能 (PDF/DOCX 抽出・tar.gz 作成) は `sidecar/` を別プロセスで呼ぶ (`sidecar/README.md`)。
+`sidecar/` は、常駐サーバと別のプロセスで動く小さな実行ファイル。サーバと同じ `bin/` にできる。
+
+- `discutere-spec-extract`: 仕様書 (PDF / DOCX / PPTX / XLSX / 旧 DOC) の本文抽出。外から来た複雑な形式を読むので、サーバから
+  分けて起動する (`src/base/sidecar`、期限 120 秒・入力 64MiB・出力 32MiB。サーバの環境変数は渡さない)。ZIP の展開は 1 項目
+  64MiB・合計 128MiB まで。
+- `discutere-worker`: 常駐ワーカー (`worker-home/`) が Bash で呼ぶ、登録と発話の送信。
+
+バックアップの tar.gz はサーバの中で作る (`src/backup/tar_format`、圧縮は Boost.Beast の zlib)。
 
 ## ビルドとテスト
 
@@ -37,7 +45,7 @@ cd build && ctest --output-on-failure -j2
 
 全ビルド単位は `cmake/DiHardening.cmake` の `di_harden()` を通す: `Lorica::boundary` のリンク、`lorica_harden_target`、
 C++ のビルド単位には `lorica_deprecate_unsafe_apis` (`strcpy` 等の使用をコンパイルエラーにする。`DI_DEPRECATE_UNSAFE_APIS`)。
-常駐サーバに入る単位 (`di_sqlite` `di_base` `di_infra` `di_app` `discutere-server`) は `DI_LORICA_PROFILE` に従う:
+常駐サーバと補助に入る単位 (`di_sqlite` `di_base` `di_infra` `di_app` `di_spec_extract` `di_worker_home` と、`bin/` の 3 つの実行ファイル) は `DI_LORICA_PROFILE` に従う:
 `auto` (既定。使えれば EXTENDED、使えなければ baseline で理由を出す) / `extended` (必須) / `baseline`。
 Lorica の checkout が git なら HEAD を `DI_LORICA_COMMIT` と照合し、違えば configure を止める
 (試すときだけ `-DDI_LORICA_ALLOW_OTHER_COMMIT=ON`)。できた実行ファイルは Lorica の
@@ -51,7 +59,7 @@ libFuzzer で回すときは Clang で `-DDI_FUZZ=ON` (`tests/fuzz/CMakeLists.tx
 ## 起動
 
 作業ディレクトリをリポのルートにし、移植前と同じ env (`BACKEND_PORT`・`DATABASE_PATH` 等) と `discutere.config.json` で起動する。
-サイドカーを使うので、リポのルートに `npm install` 済みの `node_modules` (pdf-parse / mammoth / tar / tsx) が要る。
+Node.js と `node_modules` は要らない (`flow.anatomia.binPath` に Anatomia の Node 版 `bin/anatomia.mjs` を指すときだけ node を使う)。
 Notion リンクの取得は Canalis C++ 版 (`lib/canalis/native`) をビルドで直接リンクする。公開ページは導入済みの Edge / Chrome を使う (別のブラウザは env `CANALIS_BROWSER`)。
 
 ```
@@ -72,5 +80,5 @@ cmake -S native -B build-tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_FLA
 ## Node 版について
 
 移行元の Node 版サーバ (`src/index.ts` とサーバ専用のモジュール) は撤去した。`src/` に残る TS は運用スクリプト
-(`scripts/`) とサイドカー (`sidecar/`) が使う分だけ。Node 版と出力を比べる `compat-check` と、Node の入出力から
+(`scripts/`) が使う分だけ。Node 版と出力を比べる `compat-check` と、Node の入出力から
 期待値を作る golden 生成スクリプトも撤去した。`tests/fixtures/` の期待値は撤去時点の値で固定している。

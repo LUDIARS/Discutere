@@ -108,6 +108,22 @@ std::string cwd() {
     return std::string(u8.begin(), u8.end());
 }
 
+std::string executable_path() {
+#ifdef _WIN32
+    std::wstring buffer(32768, L'\0');
+    const DWORD n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (n == 0 || n >= buffer.size()) return {};
+    buffer.resize(n);
+    const auto u8 = std::filesystem::path(buffer).u8string();
+#else
+    std::error_code ec;
+    const auto path = std::filesystem::read_symlink("/proc/self/exe", ec);
+    if (ec) return {};
+    const auto u8 = path.u8string();
+#endif
+    return std::string(u8.begin(), u8.end());
+}
+
 std::int64_t pid() {
 #ifdef _WIN32
     return static_cast<std::int64_t>(GetCurrentProcessId());

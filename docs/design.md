@@ -11,6 +11,7 @@ The discussion model connects mechanics, observations, hypotheses and conclusion
 | `native/src/flow/` | Discussion flow and its web pages |
 | `native/src/core/` | Game knowledge and discussion actions |
 | `native/src/api/` | HTTP handlers |
-| `scripts/` and `native/sidecar/` | CLI tools, document extraction and archive support |
+| `native/sidecar/` | Helper executables: document extraction and worker callbacks |
+| `scripts/` | CLI tools (Node.js) |
 
 See [setup](setup.md) for releases and source builds and [recovery](spec-fragments.md#restore-a-backup) for data handling.

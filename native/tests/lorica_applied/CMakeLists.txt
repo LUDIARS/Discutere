@@ -5,7 +5,7 @@
 #   lorica_applied.server            di_harden(<t> SERVER) で作った翻訳単位の中から、EXTENDED の印を見る
 #                                    (DI_LORICA_PROFILE=auto で baseline に下がった構成では、その旨を出して skip)
 #   lorica_applied.compile_commands  compile_commands.json の全エントリ (Discutere のビルド単位) のフラグを見る
-#   lorica_applied.verify_binary     Lorica の tools/verify_binary.py を discutere-server に掛ける (python3 があるときだけ)
+#   lorica_applied.verify_binary.* Lorica の tools/verify_binary.py を実行ファイル (サーバと補助) に掛ける (python3 があるときだけ)
 
 # Lorica が、この構成で付ける _FORTIFY_SOURCE の値 (LoricaHardening.cmake の _lorica_linux_capabilities と同じ規則:
 # Release / RelWithDebInfo / MinSizeRel だけ、コンパイラが 12 以上なら 3、それより前は 2)。
@@ -54,7 +54,8 @@ set_tests_properties(lorica_applied.baseline lorica_applied.server PROPERTIES
 
 # compile_commands.json を見るテスト。SERVER で作るビルド単位はここに列挙する (期待値なので di_harden の呼び出しから
 # 逆算しない: SERVER を外すと、このテストが EXTENDED のフラグが無いと言って落ちる)。
-set(_di_lorica_server_targets di_sqlite di_base di_infra di_app discutere-server di_lorica_applied_server)
+set(_di_lorica_server_targets di_sqlite di_base di_infra di_app discutere-server di_spec_extract di_worker_home
+  discutere-spec-extract discutere-worker di_lorica_applied_server)
 get_property(_di_lorica_unsafe_header GLOBAL PROPERTY LORICA_UNSAFE_API_HEADER)
 set(_di_lorica_cc_skip "")
 if(NOT CMAKE_EXPORT_COMPILE_COMMANDS)
@@ -118,9 +119,12 @@ if(Python3_Interpreter_FOUND AND EXISTS ${DI_LORICA_DIR}/tools/verify_binary.py)
   if(CMAKE_READELF)
     set(_di_lorica_verify_args --readelf ${CMAKE_READELF})
   endif()
-  add_test(NAME lorica_applied.verify_binary COMMAND ${Python3_EXECUTABLE} -I ${DI_LORICA_DIR}/tools/verify_binary.py
-    ${_di_lorica_verify_args} $<TARGET_FILE:discutere-server>)
-  set_tests_properties(lorica_applied.verify_binary PROPERTIES TIMEOUT 60)
+  foreach(binary discutere-server discutere-spec-extract discutere-worker)
+    string(REPLACE "discutere-" "lorica_applied.verify_binary." name ${binary})
+    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} -I ${DI_LORICA_DIR}/tools/verify_binary.py
+      ${_di_lorica_verify_args} $<TARGET_FILE:${binary}>)
+    set_tests_properties(${name} PROPERTIES TIMEOUT 60)
+  endforeach()
 else()
   message(STATUS "Lorica: python3 (or ${DI_LORICA_DIR}/tools/verify_binary.py) が無いので lorica_applied.verify_binary を登録しない")
 endif()

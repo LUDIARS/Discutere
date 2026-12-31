@@ -55,8 +55,8 @@ jobs:
         run: npm run build
 
       # 動作テスト: 自作 tsx ランナー (node:assert)。Discord/LLM を叩かない。
-      # 常駐サーバは C++ 版 (native/) に移したので、ここで見るのは運用スクリプト (scripts/) と
-      # サイドカー (native/sidecar) が使う TS だけ。
+      # 常駐サーバは C++ 版 (native/) に移したので、ここで見るのは運用スクリプト (scripts/) が
+      # 使う TS だけ。
       - name: Tests (core)
         run: |
           npm run test:core

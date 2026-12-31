@@ -59,7 +59,38 @@ add_subdirectory(${_di_lorica_dir} ${CMAKE_BINARY_DIR}/_lorica EXCLUDE_FROM_ALL)
 # tests/lorica_applied が Lorica の tools/verify_binary.py を探すのに使う。
 set(DI_LORICA_DIR ${_di_lorica_dir})
 
-FetchContent_MakeAvailable(json boost sqlite)
+# PDFium 161.0.8218 (Chromium の PDF 部品、BSD-3-Clause / Apache-2.0)。NuGet の bblanchon.PDFium.* に入っている
+# ビルド済みの共有ライブラリを使う。使うのは仕様書の抽出 (sidecar/spec_extract) だけで、常駐サーバはリンクしない。
+if(WIN32)
+  set(_di_pdfium_package win32)
+  set(_di_pdfium_sha256 70204afea33724dc1286827a79da5de6f8f4c4b02d0df00efb5d5ce5c25f1784)
+else()
+  set(_di_pdfium_package linux)
+  set(_di_pdfium_sha256 78734d655ec2e407620935b70ec0922b7bea0a48b903738531b9ae4d7343e888)
+endif()
+FetchContent_Declare(pdfium
+  URL https://api.nuget.org/v3-flatcontainer/bblanchon.pdfium.${_di_pdfium_package}/161.0.8218/bblanchon.pdfium.${_di_pdfium_package}.161.0.8218.nupkg
+  DOWNLOAD_NAME pdfium-${_di_pdfium_package}.zip
+  URL_HASH SHA256=${_di_pdfium_sha256}
+  SOURCE_SUBDIR discutere-no-build)
+
+FetchContent_MakeAvailable(json boost sqlite pdfium)
+
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64|ARM64)$")
+  set(_di_pdfium_arch arm64)
+else()
+  set(_di_pdfium_arch x64)
+endif()
+add_library(di_pdfium SHARED IMPORTED)
+target_include_directories(di_pdfium SYSTEM INTERFACE ${pdfium_SOURCE_DIR}/build/native/include/pdfium)
+if(WIN32)
+  set_target_properties(di_pdfium PROPERTIES
+    IMPORTED_LOCATION ${pdfium_SOURCE_DIR}/runtimes/win-${_di_pdfium_arch}/native/pdfium.dll
+    IMPORTED_IMPLIB ${pdfium_SOURCE_DIR}/build/native/lib/win-${_di_pdfium_arch}/pdfium.dll.lib)
+else()
+  set_target_properties(di_pdfium PROPERTIES
+    IMPORTED_LOCATION ${pdfium_SOURCE_DIR}/runtimes/linux-${_di_pdfium_arch}/native/libpdfium.so)
+endif()
 
 # Reuse the one-shot launch boundary and the dependency targets above.
 set(_di_lapilli_dir "${CMAKE_CURRENT_LIST_DIR}/../../lib/lapilli/native")

@@ -15,8 +15,8 @@ services:
     repo: LUDIARS/Discutere
     # Excubitor に native 用の runtime は無いので runtime: node のまま、command に C++ の実行ファイルを書く
     # (Odeum の odeum-relay と同じ形)。ビルド: cmake -S native -B native/build -G Ninja -DCMAKE_BUILD_TYPE=Release
-    # && cmake --build native/build -j2 (native/README.md)。仕様書の PDF/DOCX 抽出・Notion 読み込み・バックアップの
-    # tar.gz 作成は Node のサイドカー (native/sidecar) を呼ぶので、node と npm install 済みの node_modules は引き続き要る。
+    # && cmake --build native/build -j2 (native/README.md)。仕様書の PDF/DOCX 抽出と常駐ワーカーの知らせは、
+    # 同じ bin にできる discutere-spec-extract / discutere-worker を使う。サーバの動作に node と node_modules は要らない。
     # main の更新で自動再起動しない。
     runtime: node
     cwd: ${ARS_ROOT}/Discutere

@@ -4,7 +4,7 @@
 
 ## 補助ツールのセットアップ
 
-リポジトリの CLI と文書抽出・アーカイブ用サイドカーは Node.js を使う。これらの機能を使う場合は Git、`.nvmrc` で指定した Node.js、npm を用意し、リポジトリのルートで以下を実行する。
+リポジトリの CLI は Node.js を使う (サーバ本体は使わない)。CLI を使う場合は Git、`.nvmrc` で指定した Node.js、npm を用意し、リポジトリのルートで以下を実行する。
 
 ```sh
 git submodule update --init --recursive --depth 1 lib/lapilli lib/canalis lib/vestigium lib/fundamentum

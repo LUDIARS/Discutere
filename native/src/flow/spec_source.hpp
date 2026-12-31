@@ -4,8 +4,8 @@
 //
 // - テキスト系 (md/txt/json/yaml 等) と HTML はこのプロセスで読む。HTML のタグ除去は di::str::strip_html (線形時間。
 //   移植前の stripHtml は正規表現の繰り返しで二乗時間だった)。
-// - PDF (pdf-parse)・DOCX (mammoth)・XLSX/PPTX (ZIP 展開 + XML 抽出)・旧 DOC は自作しない。
-//   Node のサイドカー native/sidecar/spec-extract.ts (移植前の抽出関数をそのまま呼ぶ。ZIP 展開の上限も同じ) に任せる。
+// - PDF・DOCX・XLSX/PPTX・旧 DOC は、別プロセスの discutere-spec-extract (native/sidecar/spec_extract) に任せる。
+//   PDF の解釈は PDFium、ZIP 展開の上限は 1 項目 64MiB・合計 128MiB。
 // - Web (loopback 信頼) はローカルパス読みを許す。Discord はサーバのローカルファイルを読ませない (allowLocalPath=false)。
 // - 利用者が指定する URL の取得は SSRF 対策つき (非公開アドレスへは繋がない)。
 #include <cstddef>
@@ -45,7 +45,7 @@ std::string decode_utf8_like_textdecoder(std::string_view bytes);
 using SpecSidecarExtractor =
     std::function<std::string(const std::string& bytes, const std::string& file_name, const std::string& label)>;
 
-/** 既定の抽出: native/sidecar/spec-extract.ts を引数配列で起動する (期限 120 秒・出力上限つき)。 */
+/** 既定の抽出: discutere-spec-extract を引数配列で起動する (期限 120 秒・出力上限つき)。 */
 std::string run_spec_extract_sidecar(const std::string& bytes, const std::string& file_name, const std::string& label);
 
 struct ResolveSpecOpts {

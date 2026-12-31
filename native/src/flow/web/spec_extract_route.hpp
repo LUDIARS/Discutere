@@ -6,7 +6,7 @@
 //   POST /api/spec/github/check   { repoUrl, path?, ref? } → 読めるかの確認 (+ 本文)
 //
 // loopback 信頼の Web UI がバイナリファイル (PDF/DOCX) を送信し、サーバ側でテキストを抽出して返す。
-// PDF/DOCX 等の抽出は flow/spec_source (Node サイドカー経由)。
+// PDF/DOCX 等の抽出は flow/spec_source (別プロセスの discutere-spec-extract)。
 // multipart の読み取りはこのモジュール内の最小の実装 (上限つき・線形)。本文全体は DEFAULT_MAX_SPEC_BYTES + 1MiB まで。
 #include <cstddef>
 #include <functional>

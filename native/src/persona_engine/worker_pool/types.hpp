@@ -56,7 +56,7 @@ struct WorkerRuntime {
     WorkerConfig config;
     /** spawn した子プロセスの pid。kill 用フォールバック。 */
     std::optional<std::int64_t> pid;
-    /** register.mjs が env から読んだ Lictor 自身の node プロセス PID (Windows で優先して kill)。 */
+    /** discutere-worker register が env から読んだ Lictor 自身の PID (Windows で優先して kill)。 */
     std::optional<std::int64_t> lictorPid;
     /** 自己 register で受領した Lictor sidecar port。未登録は nullopt。 */
     std::optional<std::int64_t> lictorPort;
