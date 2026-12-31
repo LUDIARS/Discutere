@@ -93,6 +93,13 @@ set_target_properties(discutere-server PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CM
   RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/bin" RUNTIME_OUTPUT_DIRECTORY_DEBUG "${CMAKE_BINARY_DIR}/bin")
 install(TARGETS discutere-server RUNTIME DESTINATION bin)
 
+# 二段階の評価を「全員 深く分析」と比べる道具。ふだんのビルドでは作らない (spec/feature/opinion-survey/TWO-STAGE.md §7)。
+add_executable(discutere-engagement-conditions EXCLUDE_FROM_ALL tools/engagement_conditions.cpp)
+target_link_libraries(discutere-engagement-conditions PRIVATE di_app)
+di_target_warnings(discutere-engagement-conditions)
+di_harden(discutere-engagement-conditions)
+set_target_properties(discutere-engagement-conditions PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
 if(BUILD_TESTING)
   add_subdirectory(tests)
 endif()

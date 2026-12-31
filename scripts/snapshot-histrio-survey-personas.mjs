@@ -29,7 +29,8 @@ for (const { id, name } of templates) {
   if (JSON.stringify(constitution.concerns.map((concern) => concern.id)) !== ids) throw new Error(`${id}: 関心の一覧が合いません`);
   personas.push({
     id, name, rigidity: round(constitution.rigidity),
-    concerns: constitution.concerns.map(({ id: concern, seek, guard }) => ({ id: concern, seek: round(seek), guard: round(guard) })),
+    concerns: constitution.concerns.map(({ id: concern, seek, guard, scar }) =>
+      ({ id: concern, seek: round(seek), guard: round(guard), ...(scar ? { scar: round(scar) } : {}) })),
   });
 }
 const lines = (items) => items.map((item) => `    ${JSON.stringify(item)}`).join(",\n");

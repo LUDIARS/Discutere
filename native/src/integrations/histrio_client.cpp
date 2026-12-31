@@ -62,8 +62,9 @@ void read_constitution(const Json& body, HistrioProfile& profile) {
     for (const auto& item : json_array(constitution, "concerns")) {
         const auto id = json_string(item, "id");
         const auto seek = unit(item, "seek"), guard = unit(item, "guard");
-        if (!valid_key(id) || !seek || !guard || concerns.size() >= 32) return;
-        concerns.push_back({id, *seek, *guard});
+        const auto scar = item.contains("scar") ? unit(item, "scar") : std::optional<double>(0.0);
+        if (!valid_key(id) || !seek || !guard || !scar || concerns.size() >= 32) return;
+        concerns.push_back({id, *seek, *guard, *scar});
     }
     if (!rigidity || !valid_key(version)) return;
     profile.concerns = std::move(concerns);
@@ -130,18 +131,16 @@ std::optional<std::vector<HistrioScriptPattern>> parse_patterns(const Json& body
     return patterns;
 }
 
-HistrioResult<Json> get_json(const std::string& base_url, const std::string& path) {
-    if (base_url.empty()) return {};
-    http::ClientRequest request;
-    request.url = base_url + path + "?namespace=di";
-    request.timeout = HistrioClient::kDeadline;
+HistrioResult<Json> send(http::ClientRequest request, std::chrono::milliseconds deadline) {
+    request.timeout = deadline;
     request.connect_timeout = HistrioClient::kDeadline;
     request.max_response_bytes = kMaxResponseBytes;
     request.allow_private_network = true;  // HISTRIO_URL is configured by the operator.
     request.max_redirects = 0;
     const auto response = http::fetch(request);
     if (!response.transport_ok) {
-        if (response.error_kind == http::FetchErrorKind::timeout) return {std::nullopt, "応答期限 (1.5 秒)"};
+        if (response.error_kind == http::FetchErrorKind::timeout)
+            return {std::nullopt, "応答期限 (" + js_number_to_string(static_cast<double>(deadline.count()) / 1000) + " 秒)"};
         if (response.error_kind == http::FetchErrorKind::too_large) return {std::nullopt, "応答サイズ超過"};
         return {std::nullopt, "接続失敗"};
     }
@@ -150,6 +149,13 @@ HistrioResult<Json> get_json(const std::string& base_url, const std::string& pat
     auto json = parse_json(response.body, {kMaxResponseBytes, 32'768, 16});
     if (!json) return {std::nullopt, "不正な JSON"};
     return {std::move(json), {}};
+}
+
+HistrioResult<Json> get_json(const std::string& base_url, const std::string& path) {
+    if (base_url.empty()) return {};
+    http::ClientRequest request;
+    request.url = base_url + path + "?namespace=di";
+    return send(std::move(request), HistrioClient::kDeadline);
 }
 
 } // namespace
@@ -174,6 +180,16 @@ HistrioResult<std::vector<HistrioScriptPattern>> HistrioClient::script_patterns(
     auto patterns = parse_patterns(*reply.value);
     if (!patterns) return {std::nullopt, "不正な脚本カタログ形式"};
     return {std::move(patterns), {}};
+}
+
+HistrioResult<Json> HistrioClient::evaluate(const Json& request) const {
+    if (!enabled()) return {};
+    http::ClientRequest post;
+    post.method = "POST";
+    post.url = base_url_ + "/v1/evaluate";
+    post.headers.set("Content-Type", "application/json");
+    post.body = json_stringify(request);
+    return send(std::move(post), kEvaluateDeadline);
 }
 
 } // namespace di::integrations

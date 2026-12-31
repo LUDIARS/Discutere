@@ -290,6 +290,15 @@ env)。`discutere.config.example.json` 参照。詳細は `docs/ws-gateway-confi
   ないとしたら」の差を別の節に出す (`ModelParams::view`、`limitedView`)。考え方と、ほかの機能への広げ方は
   `spec/plan/2026-12-24-imperfect-mind-design.md`。
 
+- **Di 2.0 二段階の評価 (2026-12-31, `spec/feature/opinion-survey/TWO-STAGE.md`)**: 入口は `/engagement` (設定は `opinionSurvey` と共通)。
+  候補 1〜3 件の画面の説明・コンセプト・仕様から、仮想人格 576 体の初見 Affinity と、同じ全員に仕様を読ませた
+  感情曲線・深層 Engagement を、別々の点として出す。初見の問いに仕様・候補名・議題を入れない。勝ち負けは候補ごとの平均点でなく
+  同じ人の組で数え、深く分析していない人を 0 点や平均で埋めない。初見と深層の点は別の物差しなので引き算しない。
+  LLM は 1 候補 2 回で、場面には仕様からの書き抜きを必ず付ける。人格 × 論点の賛否は Histrio の `POST /v1/evaluate`、聞けなければ同じ式の
+  写し `experience.{hpp,cpp}` (**式の正本は Histrio**。直すときは Histrio が先で、`histrio-evaluate.json` を作り直す)。
+  計画書の「初見で強く好む人だけを深く分析」は `mode: "two_stage"` で選べる。向きは全員の場合と 98.6% 合うが、仕様で強く好む人の 35% を
+  落とし計算も減らないので、既定は全員 (§7)。実際の遊び手の数字とは照合していない。
+
 - **Web だけで議論を続ける操作 (2026-12-24)**: `/flow` に、止まった議論のやり直し (`/redo`)・再議論の下書き (`/rediscuss`)・
   HTML / まとめの保存 (`/transcript`)・ペーパーへの材料追加 (`/paper/enrich`)・開始時の「似ているゲーム」欄を置いた
   (`spec/feature/flow/optional-voices-rediscussion.md`、`user-voices.md`)。レベル診断は `/level-check` 画面
