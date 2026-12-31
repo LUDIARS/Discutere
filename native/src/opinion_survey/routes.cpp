@@ -1,14 +1,11 @@
 #include "opinion_survey/routes.hpp"
 
-#include <condition_variable>
 #include <mutex>
-#include <set>
 #include <stdexcept>
 
 #include "api/web_page.hpp"
 #include "base/crypto.hpp"
-#include "base/executor.hpp"
-#include "base/log.hpp"
+#include "opinion_survey/job_board.hpp"
 #include "opinion_survey/plan_json.hpp"
 #include "opinion_survey/respondent_axes.hpp"
 #include "opinion_survey/sampling.hpp"
@@ -20,9 +17,7 @@ namespace {
 struct State {
     std::mutex m;
     SurveyDeps deps;
-    /** このプロセスで進行中の調査。再起動で消えるので、DB の planning / running と食い違えば中断とわかる。 */
-    std::set<std::string> active;
-    std::condition_variable idle;
+    JobBoard jobs;
 };
 State& state() {
     static State s;
@@ -37,34 +32,12 @@ bool start(const std::string& id, std::function<void(const SurveyDeps&)> work) {
     SurveyDeps deps;
     {
         std::lock_guard lock(s.m);
-        if (!s.active.insert(id).second) return false;
         deps = s.deps;
     }
-    const auto finish = [id] {
-        auto& st = state();
-        std::lock_guard lock(st.m);
-        st.active.erase(id);
-        st.idle.notify_all();
-    };
-    const bool queued = background_executor().submit([work = std::move(work), deps = std::move(deps), finish] {
-        try {
-            work(deps);
-        } catch (const std::exception& e) {
-            log::warn("[opinion-survey] 背景の仕事が失敗: " + std::string(e.what()));
-        }
-        finish();
-    });
-    if (!queued) finish();
-    return queued;
+    return s.jobs.start(id, [work = std::move(work), deps = std::move(deps)] { work(deps); });
 }
 
-std::string status_of(const std::string& id, const std::string& stored) {
-    auto& s = state();
-    std::lock_guard lock(s.m);
-    // 受け付けてから書き込みが追いつくまでの間も、進行中と答える (画面が前の結果を新しい結果と取り違えないように)。
-    if (s.active.contains(id)) return stored == "planning" ? stored : "running";
-    return stored == "planning" || stored == "running" ? "interrupted" : stored;
-}
+std::string status_of(const std::string& id, const std::string& stored) { return state().jobs.status_of(id, stored); }
 
 http::Response handle_create(http::Request& req) {
     const auto body = req.json({kSurveyMaxBody, 2'000, 8});
@@ -174,11 +147,7 @@ void set_survey_deps(SurveyDeps deps) {
     state().deps = std::move(deps);
 }
 
-bool wait_surveys_idle_for_test(std::chrono::milliseconds timeout) {
-    auto& s = state();
-    std::unique_lock lock(s.m);
-    return s.idle.wait_for(lock, timeout, [&] { return s.active.empty(); });
-}
+bool wait_surveys_idle_for_test(std::chrono::milliseconds timeout) { return state().jobs.wait_idle(timeout); }
 
 http::Router survey_routes() {
     http::Router router;

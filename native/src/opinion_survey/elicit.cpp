@@ -52,12 +52,6 @@ std::string bullet_lines(const std::vector<std::string>& items) {
     return out;
 }
 
-std::string concerns_text(const std::vector<ConcernInfo>& concerns) {
-    std::string out;
-    for (const auto& c : concerns) out += "     - " + c.id + ": " + c.label + " (" + c.meaning + ")\n";
-    return out;
-}
-
 /** 人格に無い関心は計算で黙って無視されるので、軸を受け取る前に止める。 */
 void check_stakes(const Plan& plan, const std::vector<ConcernInfo>& concerns) {
     for (const auto& axis : plan.axes)
@@ -89,6 +83,12 @@ std::vector<double> ranks(const std::vector<double>& values) {
 
 } // namespace
 
+std::string concerns_text(const std::vector<ConcernInfo>& concerns) {
+    std::string out;
+    for (const auto& c : concerns) out += "     - " + c.id + ": " + c.label + " (" + c.meaning + ")\n";
+    return out;
+}
+
 std::optional<double> spearman(const std::vector<double>& a, const std::vector<double>& b) {
     if (a.size() != b.size() || a.size() < 3) return std::nullopt;
     const auto ra = ranks(a), rb = ranks(b);
@@ -102,47 +102,6 @@ std::optional<double> spearman(const std::vector<double>& a, const std::vector<d
     }
     if (saa <= 0 || sbb <= 0) return std::nullopt;
     return sab / std::sqrt(saa * sbb);
-}
-
-Json Elicitor::ask(const std::string& label, const std::string& system, const std::string& prompt,
-                   const std::function<void(const Json&)>& accept) {
-    std::string problem;
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        if (stats_.calls >= max_calls_) throw std::runtime_error("LLM の呼び出し上限に達しました");
-        persona_engine::LLMInvokeArgs args;
-        args.conversationOnly = true;
-        args.promptCache = false;  // 一度きりの長い prompt なので、割高なキャッシュ書き込みをしない。
-        args.privatePrompt = true;     // 感想と議題の本文を呼び出しログに残さない。
-        args.system = system;
-        args.model = model_;
-        args.prompt = problem.empty() ? prompt : prompt + "\n\n前の応答は使えなかった (" + problem + ")。直して JSON だけを返す。";
-        ++stats_.calls;
-        const auto reply = llm_.invoke(args);
-        if (reply.usage && reply.usage->cost_usd) stats_.costUsd += *reply.usage->cost_usd;
-        else stats_.costKnown = false;
-        if (reply.usage && reply.usage->model && !reply.usage->model->empty()) stats_.reportedModel = *reply.usage->model;
-        if (!reply.ok) {
-            problem = "LLM の応答なし: " + str::js_slice(reply.error, 0, 200);
-            continue;
-        }
-        const auto start = reply.text.find('{'), end = reply.text.rfind('}');
-        if (start == std::string::npos || end == std::string::npos || end < start) {
-            problem = "JSON オブジェクトがない";
-            continue;
-        }
-        const auto parsed = parse_json(std::string_view(reply.text).substr(start, end - start + 1), kPlanJsonLimits);
-        if (!parsed || !parsed->is_object()) {
-            problem = "JSON として読めない";
-            continue;
-        }
-        try {
-            accept(*parsed);
-            return *parsed;
-        } catch (const std::exception& e) {
-            problem = e.what();
-        }
-    }
-    throw std::runtime_error(label + "に失敗しました: " + problem);
 }
 
 Plan Elicitor::design(const SurveyRequest& request, const std::vector<ConcernInfo>& concerns) {

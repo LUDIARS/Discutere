@@ -1,6 +1,6 @@
 {
   "name": "opinion-survey",
-  "description": "Di 2.0。擬似人格・感想のばらつき・LLM の経験則からアンケートの回答を作り、回帰で集団比・キャズム・方向の強さを、直接見積もらせた割れ方から賛否の向きを読む。議論を起動しない。",
+  "description": "Di 2.0。擬似人格・感想のばらつき・LLM の経験則からアンケートの回答を作り、回帰で集団比・キャズム・方向の強さを、直接見積もらせた割れ方から賛否の向きを読む。候補の作品は、初見の好みから仕様までのハマり度を二段階で比べる。議論を起動しない。",
   "presetRules": [],
   "templateRules": [],
   "membership": [
@@ -12,6 +12,9 @@
     },
     {
       "pathPattern": "(^|/)native/tests/opinion_survey/(?:.*/)?[^/]+$"
+    },
+    {
+      "pathPattern": "(^|/)native/tools/engagement_conditions\\.cpp$"
     },
     {
       "pathPattern": "(^|/)data/opinion-survey/(?:.*/)?[^/]+$"
@@ -33,6 +36,19 @@
     "DI-OS-10",
     "DI-OS-11",
     "DI-OS-12",
-    "Di 2.0 アンケート型の意見分析"
+    "DI-OE-01",
+    "DI-OE-02",
+    "DI-OE-03",
+    "DI-OE-04",
+    "DI-OE-05",
+    "DI-OE-06",
+    "DI-OE-07",
+    "DI-OE-08",
+    "DI-OE-09",
+    "DI-OE-10",
+    "DI-OE-11",
+    "DI-OE-12",
+    "Di 2.0 アンケート型の意見分析",
+    "二段階の評価 (初見の好み → 仕様までのハマり度)"
   ]
 }
