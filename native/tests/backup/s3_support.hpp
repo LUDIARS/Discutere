@@ -110,7 +110,7 @@ struct FakeS3 {
             }
             return http::Response::bytes("<CompleteMultipartUploadResult/>", "application/xml");
         }, {1u << 20});
-        router->del("/bkt/*", [this, check](http::Request& r) {
+        router->del("/bkt/*", [check](http::Request& r) {
             check(r);
             return http::Response::empty(204);
         });
