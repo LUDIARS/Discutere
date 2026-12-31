@@ -86,8 +86,9 @@ TEST_CASE("unsafe API rejection: lorica/unsafe_api.hpp is force-included") {
 }
 
 TEST_CASE("standard library hardening matches the Lorica profile") {
-#if defined(_MSC_VER) && !defined(__clang__)
-    // MSVC: baseline は /GS /sdl /guard:cf (マクロにならないので compile_commands の側で見る)。EXTENDED は STL の定義。
+#if defined(_MSC_VER)
+    // MSVC の STL を使う cl と clang-cl: baseline は /GS /sdl /guard:cf (マクロにならないので compile_commands の側で見る)。
+    // EXTENDED は STL の定義。
 #if DI_LORICA_EXPECT_EXTENDED
 #if defined(_MSVC_STL_HARDENING) && defined(_MSVC_STL_DESTRUCTOR_TOMBSTONES)
     CHECK_EQ(_MSVC_STL_HARDENING, 1);
