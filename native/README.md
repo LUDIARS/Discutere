@@ -45,7 +45,7 @@ cd build && ctest --output-on-failure -j2
 
 全ビルド単位は `cmake/DiHardening.cmake` の `di_harden()` を通す: `Lorica::boundary` のリンク、`lorica_harden_target`、
 C++ のビルド単位には `lorica_deprecate_unsafe_apis` (`strcpy` 等の使用をコンパイルエラーにする。`DI_DEPRECATE_UNSAFE_APIS`)。
-常駐サーバに入る単位 (`di_sqlite` `di_base` `di_infra` `di_app` `discutere-server`) は `DI_LORICA_PROFILE` に従う:
+常駐サーバと補助に入る単位 (`di_sqlite` `di_base` `di_infra` `di_app` `di_spec_extract` `di_worker_home` と、`bin/` の 3 つの実行ファイル) は `DI_LORICA_PROFILE` に従う:
 `auto` (既定。使えれば EXTENDED、使えなければ baseline で理由を出す) / `extended` (必須) / `baseline`。
 Lorica の checkout が git なら HEAD を `DI_LORICA_COMMIT` と照合し、違えば configure を止める
 (試すときだけ `-DDI_LORICA_ALLOW_OTHER_COMMIT=ON`)。できた実行ファイルは Lorica の
