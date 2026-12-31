@@ -1,8 +1,8 @@
 #pragma once
 // 二段階の評価 (spec/feature/opinion-survey/TWO-STAGE.md)。
 //   Stage 1  全員に、グラフィックとコンセプトから読んだ「初見のカード」だけを渡し、初見 Affinity を出す
-//   選抜     強く好む人・不確かで見逃しが大きい人を選び、残りから無作為の標本を抜く (抽出率を残す)
-//   Stage 2  選ばれた同じ人に仕様の体験イベント列を渡し、感情曲線と深層 Engagement を出す
+//   Stage 2  同じ人に仕様の体験イベント列を渡し、感情曲線と深層 Engagement を出す。既定は全員
+//   選抜     two_stage を選んだときだけ、強く好む人・不確かで見逃しが大きい人と、残りの無作為の標本に絞る (抽出率を残す)
 //   集計     候補どうしは、同じ人に両方を評価させて比べる。抜いていない人を 0 点や平均で埋めない
 // JSON・DB・LLM・通信に依存しない。同じ入力と seed からは同じ結果が出る。
 #include <array>
@@ -21,7 +21,7 @@
 namespace di::opinion_survey {
 
 /** 結果に残す計算の版。式・既定値を変えたら上げる。 */
-inline constexpr const char* ENGAGEMENT_VERSION = "di2-two-stage-2026-12-31.1";
+inline constexpr const char* ENGAGEMENT_VERSION = "di2-two-stage-2026-12-31.2";
 
 inline constexpr std::size_t ENGAGEMENT_MAX_CANDIDATES = 3;
 
@@ -200,14 +200,14 @@ FirstLook first_look(const PanelPerson& person, const FirstLookCard& card, const
 
 // ─── 選抜 ───
 
-enum class Route { strong, uncertain, audit, skipped };
-std::string_view route_id(Route route);
+/** everyone は、選ばずに全員を深く分析するとき。 */
+enum class Route { strong, uncertain, audit, skipped, everyone };
 
 struct Pick {
     Route route = Route::skipped;
-    /** 深く分析される確率 (strong / uncertain は 1、audit は 抜いた人数 ÷ 層の人数、skipped は 0)。 */
+    /** 深く分析される確率 (strong / uncertain / everyone は 1、audit は 抜いた人数 ÷ 層の人数、skipped は 0)。 */
     double probability = 0;
-    /** 抜き取りの層 (0 = 中くらい, 1 = 低い)。strong / uncertain では使わない。 */
+    /** 抜き取りの層 (0 = 中くらい, 1 = 低い)。audit と skipped だけが使う。 */
     int stratum = 0;
 };
 
@@ -222,15 +222,17 @@ struct Selection {
     std::size_t strong = 0;
     std::size_t uncertain = 0;
     std::size_t audited = 0;
+    /** 選ばずに全員を深く分析したときの人数 (上の 3 つは 0)。 */
+    std::size_t everyone = 0;
     std::array<StratumCount, 2> strata{};
     /** 選ばれなかった層が、全部 抜き取りで代表されているか。false なら全体の推定を出さない。 */
     bool coversPanel = false;
-    std::size_t deep() const { return strong + uncertain + audited; }
+    std::size_t deep() const { return strong + uncertain + audited + everyone; }
 };
 
 /** firsts[候補][人]。決まりは結果を見る前に固定し、同じ seed からは同じ人を選ぶ。 */
 Selection select_people(const std::vector<std::vector<FirstLook>>& firsts, const SelectionRule& rule, std::uint64_t seed);
-/** 全員を深く分析する (比べる相手)。 */
+/** 選ばずに全員を深く分析する。 */
 Selection select_everyone(std::size_t people);
 
 // ─── Stage 2 ───
@@ -360,7 +362,7 @@ struct CandidateResult {
     /** 同じ問いでの変化 (初見で強く好んだ人の平均)。 */
     double likingBefore = 0;
     double likingAfter = 0;
-    /** 初見では強く好まないのに、仕様で強く好んだ人の割合の推定 (抜き取りから)。覆えていなければ nullopt。 */
+    /** 初見では強く好まないのに、仕様で強く好んだ人の割合。全員を深く分析したときは数えた値、二段階では抜き取りからの推定。覆えていなければ nullopt。 */
     std::optional<double> hiddenKeen;
     std::vector<Phase> missing;
 };
@@ -374,8 +376,12 @@ struct EngagementCost {
     std::size_t pairs() const { return firstPairs + deepPairs; }
 };
 
-/** どう評価するか。two_stage 以外は、二段階が悪くしていないかを確かめるための対照。 */
+/** 誰を深く分析するか。first_only は 3 条件の比較だけが使う。 */
 enum class EngagementMode { first_only, all_deep, two_stage };
+/** 選抜は、仕様で強く好む人の 3 割台を落とすのに計算をほとんど減らさない (TWO-STAGE.md §7)。だから既定は全員。 */
+inline constexpr EngagementMode DEFAULT_ENGAGEMENT_MODE = EngagementMode::all_deep;
+std::string_view mode_id(EngagementMode mode);
+std::optional<EngagementMode> mode_from(std::string_view id);
 
 struct EngagementOptions {
     std::uint64_t seed = 20261231;
@@ -384,7 +390,7 @@ struct EngagementOptions {
 };
 
 struct EngagementResult {
-    EngagementMode mode = EngagementMode::two_stage;
+    EngagementMode mode = DEFAULT_ENGAGEMENT_MODE;
     std::vector<CandidateResult> candidates;
     Selection selection;
     /** 初見の点どうし・深層の点どうしの比較。初見と深層は引き算しない。 */
@@ -397,7 +403,7 @@ struct EngagementResult {
 };
 
 EngagementResult analyze_engagement(const Panel& panel, const std::vector<Candidate>& candidates, const EvaluateFn& evaluate,
-                                    const EngagementOptions& options, EngagementMode mode = EngagementMode::two_stage);
+                                    const EngagementOptions& options, EngagementMode mode = DEFAULT_ENGAGEMENT_MODE);
 
 // ─── 3 条件の比較 ───
 
@@ -407,12 +413,12 @@ inline constexpr double MAX_MISSED_KEEN = 0.10;
 
 /** 全員を深く分析した場合と比べた 1 条件。比べる相手もこの計算の中のもので、実際の遊び手の答えではない。 */
 struct ConditionRow {
-    EngagementMode mode = EngagementMode::two_stage;
+    EngagementMode mode = DEFAULT_ENGAGEMENT_MODE;
     /** 候補の組ごとの B を好む − A を好む。出せなければ nullopt。 */
     std::vector<std::optional<double>> net;
     std::vector<std::optional<Lean>> lean;
     EngagementCost cost;
-    /** 全員を深く分析したときに強く好んだ人 (どれかの候補) と、そのうち初見の選抜から漏れた人。 */
+    /** 全員を深く分析したときに強く好んだ人 (どれかの候補) と、そのうち、その条件では拾えない人。 */
     std::size_t keen = 0;
     std::size_t missedKeen = 0;
 };

@@ -51,6 +51,7 @@ std::string engagement_report(const std::string& topic, const Json& result) {
     const auto& selection = json_object(result, "selection");
     const auto& cost = json_object(result, "cost");
     const bool covers = json_bool(selection, "coversPanel");
+    const bool staged = json_string(result, "mode") == "two_stage";
     const double strong_at = json_number(selection, "strongAt");
     std::map<std::string, std::string> names;
     for (const auto& c : candidates) names[json_string(c, "id")] = json_string(c, "label");
@@ -61,7 +62,8 @@ std::string engagement_report(const std::string& topic, const Json& result) {
 
     if (const auto& pairs = json_array(result, "deepPairs"); !pairs.empty()) {
         out += "\n## 仕様まで読んだときに、どちらを好む側が多いか\n\n";
-        out += covers ? "同じ人に両方を評価させ、選ばれなかった層は無作為に抜いた人で元の構成に戻した。候補ごとの平均点の高低では決めていない。\n\n"
+        out += !staged ? "全員に両方を評価させ、同じ人がどちらを好むかを数えた。候補ごとの平均点の高低では決めていない。\n\n"
+               : covers ? "同じ人に両方を評価させ、選ばれなかった層は無作為に抜いた人で元の構成に戻した。候補ごとの平均点の高低では決めていない。\n\n"
                       : "**どれかの候補に初見で興味を持った人だけの答え。** 選ばれなかった層を抜き取っていないので、全員の多数派としては読まない。\n\n";
         out += pair_table(pairs, names, "多い側") + "\n幅は、人格の型 (経験) を入れ替えて数え直した 5〜95%。±20pt に届かないか、幅が 0 をまたげば「はっきりしない」。\n";
     }
@@ -75,7 +77,8 @@ std::string engagement_report(const std::string& topic, const Json& result) {
                factors_text(c, 1) + " | " + factors_text(c, -1) + " |\n";
     out += "\n魅力と阻害は、それがいちばん効いた人の割合。\n";
 
-    out += "\n## 深い分析 (仕様まで)\n\n| 候補 | 初見で強く好んだ人 | 全員の推定 | 初見では強く好まないが、仕様で強く好む人 (抜き取りからの推定) |\n|---|---|---|---|\n";
+    out += std::string("\n## 深い分析 (仕様まで)\n\n| 候補 | 初見で強く好んだ人 | ") + (staged ? "全員の推定" : "全員") + " | 初見では強く好まないが、仕様で強く好む人" +
+           (staged ? " (抜き取りからの推定)" : "") + " |\n|---|---|---|---|\n";
     for (const auto& c : candidates) {
         const auto hidden = json_opt_number(c, "hiddenKeen");
         const auto& keen = c.contains("deepOfKeen") ? c["deepOfKeen"] : Json(nullptr);
@@ -120,7 +123,7 @@ std::string engagement_report(const std::string& topic, const Json& result) {
     }
 
     if (const auto& rows = json_array(result, "conditions"); !rows.empty()) {
-        out += "\n## 二段階で落としていないか (全員を深く分析した場合との比べ)\n\n| 条件 | 深く分析した人 | 人格 × 項目 | 強く好む人の取りこぼし |";
+        out += "\n## 初見のみ・二段階にすると何を落とすか (全員を深く分析した場合との比べ)\n\n| 条件 | 深く分析した人 | 人格 × 項目 | 強く好む人の取りこぼし |";
         for (const auto& p : json_array(rows.front(), "pairs")) out += " " + cell(names.at(json_string(p, "a"))) + " / " + cell(names.at(json_string(p, "b"))) + " |";
         out += "\n|---|---|---|---|";
         for (std::size_t i = 0; i < json_array(rows.front(), "pairs").size(); ++i) out += "---|";
@@ -136,7 +139,7 @@ std::string engagement_report(const std::string& topic, const Json& result) {
             }
             out += "\n";
         }
-        out += "\n比べる相手も同じ計算の「全員を深く分析」で、実際の遊び手の答えではない。取りこぼしは、全員を深く分析したときに強く好んだ人のうち、"
+        out += "\nこの報告の点は「" + json_string(result, "modeLabel") + "」のもの。比べる相手も同じ計算の「全員 深く分析」で、実際の遊び手の答えではない。取りこぼしは、全員を深く分析したときに強く好んだ人のうち、"
                "初見のみでは " + whole(json_number(selection, "threshold")) + " 点に届かなかった人、二段階では選抜 (強い・不確か) に入らなかった人の数 "
                "(抜き取りで偶然入った人も取りこぼしに数える)。\n";
         const auto& two = rows.back();
@@ -150,12 +153,15 @@ std::string engagement_report(const std::string& topic, const Json& result) {
     const auto& evaluator = json_object(result, "evaluator");
     const auto& llm = json_object(result, "llm");
     const auto& strata = json_array(selection, "strata");
-    out += "\n## どう出したか\n\n- 選抜: 初見 " + whole(json_number(selection, "threshold")) + " 点以上 " + whole(json_number(selection, "strong")) + " 人、不確かで見逃しそうな " +
+    out += "\n## どう出したか\n\n- ";
+    if (!staged) out += "深く分析した人: 全員 (" + whole(json_number(cost, "deepPeople")) + " 人)。初見の点では絞っていない";
+    else out += "選抜: 初見 " + whole(json_number(selection, "threshold")) + " 点以上 " + whole(json_number(selection, "strong")) + " 人、不確かで見逃しそうな " +
            whole(json_number(selection, "uncertain")) + " 人、残りからの抜き取り " + whole(json_number(selection, "audited")) + " 人";
-    if (strata.size() == 2)
+    if (staged && strata.size() == 2)
         out += " (中くらい " + whole(json_number(strata[0], "sampled")) + " / " + whole(json_number(strata[0], "people")) + "、低い " +
                whole(json_number(strata[1], "sampled")) + " / " + whole(json_number(strata[1], "people")) + ")";
-    out += "。深く分析したのは " + whole(json_number(cost, "deepPeople")) + " / " + whole(people) + " 人。\n- 賛否の計算: " +
+    if (staged) out += "。深く分析したのは " + whole(json_number(cost, "deepPeople")) + " / " + whole(people) + " 人";
+    out += "。\n- 賛否の計算: " +
            (json_string(evaluator, "source") == "histrio" ? std::string("Histrio の経験エンジン") : "Histrio の経験エンジンの写し (" + json_string(evaluator, "note") + ")") +
            "。関心の版 " + json_string(evaluator, "catalog") + "。\n- LLM: " + whole(json_number(llm, "calls")) + " 回 (資料の読み取りだけ。人数を増やしても増えない)";
     if (const auto model = json_string(llm, "model"); !model.empty()) out += "、モデル " + model;

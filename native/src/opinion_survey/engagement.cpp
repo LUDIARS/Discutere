@@ -110,8 +110,14 @@ std::optional<Phase> phase_from(std::string_view id) {
     return it == kPhaseNames.end() ? std::nullopt : std::optional(it->phase);
 }
 
-std::string_view route_id(Route route) {
-    return route == Route::strong ? "strong" : route == Route::uncertain ? "uncertain" : route == Route::audit ? "audit" : "skipped";
+std::string_view mode_id(EngagementMode mode) {
+    return mode == EngagementMode::first_only ? "first_only" : mode == EngagementMode::all_deep ? "all_deep" : "two_stage";
+}
+
+std::optional<EngagementMode> mode_from(std::string_view id) {
+    for (const auto mode : {EngagementMode::first_only, EngagementMode::all_deep, EngagementMode::two_stage})
+        if (mode_id(mode) == id) return mode;
+    return std::nullopt;
 }
 
 std::string_view emotion_id(Emotion emotion) {
@@ -248,8 +254,8 @@ Selection select_people(const std::vector<std::vector<FirstLook>>& firsts, const
 
 Selection select_everyone(std::size_t people) {
     Selection out;
-    out.picks.assign(people, {Route::strong, 1, 0});
-    out.strong = people;
+    out.picks.assign(people, {Route::everyone, 1, 0});
+    out.everyone = people;
     out.coversPanel = true;
     return out;
 }
@@ -565,7 +571,7 @@ std::vector<ConditionRow> compare_conditions(const Panel& panel, const std::vect
             // 初見だけの条件では「初見で強く好む」と出たか、二段階では選抜 (強い・不確か) に入ったか。抜き取りで偶然入った人は、拾えたと数えない。
             const bool caught = mode == EngagementMode::first_only
                                     ? std::ranges::any_of(result.firsts, [&](const auto& looks) { return looks[i].affinity >= options.params.strongAt; })
-                                    : result.selection.picks[i].route == Route::strong || result.selection.picks[i].route == Route::uncertain;
+                                    : result.selection.picks[i].route != Route::audit && result.selection.picks[i].route != Route::skipped;
             if (!caught) ++row.missedKeen;
         }
         out.push_back(std::move(row));

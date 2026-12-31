@@ -44,7 +44,10 @@ Json normalize_engagement_request(const Json& body) {
                               {"spec", document(given[i], "spec", label + " の仕様", kMaxSpec)},
                               {"specVersion", str::js_slice(str::trim(json_string(given[i], "specVersion")), 0, 60)}});
     }
-    return {{"topic", topic}, {"candidates", candidates}, {"compare", json_bool(body, "compare")}};
+    // 誰を深く分析するか。黙って既定に戻すと、頼んだ評価と違う結果を読ませることになる。
+    const auto mode = mode_from(json_string(body, "mode", mode_id(DEFAULT_ENGAGEMENT_MODE)));
+    if (!mode || *mode == EngagementMode::first_only) throw std::runtime_error("mode は all_deep (全員) か two_stage (二段階) にしてください");
+    return {{"topic", topic}, {"candidates", candidates}, {"mode", mode_id(*mode)}, {"compare", json_bool(body, "compare")}};
 }
 
 std::vector<EngagementCandidate> engagement_candidates(const Json& request) {
@@ -85,9 +88,10 @@ void run(const SurveyRow& row, const EngagementDeps& deps) {
     const auto candidates = read_candidates(engagement_candidates(row.request), elicitor);
 
     const bool compare = json_bool(row.request, "compare");
+    const auto mode = mode_from(json_string(row.request, "mode")).value_or(DEFAULT_ENGAGEMENT_MODE);
     Json json, conditions = nullptr;
     const auto evaluate_with = [&](const EvaluateFn& evaluate) {
-        const auto result = analyze_engagement(panel, candidates, evaluate, deps.options);
+        const auto result = analyze_engagement(panel, candidates, evaluate, deps.options, mode);
         json = engagement_result_json(panel, candidates, result, deps.options, concerns);
         if (compare) conditions = conditions_json(compare_conditions(panel, candidates, evaluate, deps.options), candidates);
     };

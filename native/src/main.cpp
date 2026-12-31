@@ -709,7 +709,7 @@ int run_server() {
         app->mount("/", opinion_survey::survey_routes());
         log::info("  opinion-survey: /survey (loopback) — アンケート型の意見分析");
 
-        // 二段階の評価 (初見は全員、仕様は強く好んだ人だけ)。意見調査とは別の表と画面を使う。
+        // 二段階の評価 (初見の好み → 仕様までのハマり度)。意見調査とは別の表と画面を使う。
         opinion_survey::EngagementDeps ed;
         ed.llm = flow_engine_llm;
         ed.model = non_empty(config.opinionSurvey.model);

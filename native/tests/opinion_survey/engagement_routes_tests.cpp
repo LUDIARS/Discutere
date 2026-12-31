@@ -199,6 +199,8 @@ TEST_CASE("from two candidates to a report, without showing the spec at first si
     CHECK_EQ(state["status"].get<std::string>(), std::string("done"));
     const auto& result = state["result"];
     CHECK_EQ(result["people"].get<int>(), 576);
+    CHECK_EQ(result["mode"].get<std::string>(), std::string("all_deep"));  // 何も言わなければ全員を深く分析する。
+    CHECK_EQ(result["cost"]["deepPeople"].get<int>(), 576);
     CHECK_EQ(result["llm"]["calls"].get<int>(), 4);  // 1 候補につき 2 回。人数では増えない。
     CHECK_EQ(result["evaluator"]["source"].get<std::string>(), std::string("bundled"));
     CHECK(!result["evaluator"]["note"].get<std::string>().empty());
@@ -223,9 +225,10 @@ TEST_CASE("from two candidates to a report, without showing the spec at first si
 
     const auto report = app.call("GET", "/api/engagement/" + id + "/report");
     CHECK_EQ(report.status, 200);
-    for (const auto* text : {"実際の遊び手の答えではない", "引き算して「改善した」とは読まない", "仕様に書かれていなかった局面", "二段階で落としていないか",
+    for (const auto* text : {"実際の遊び手の答えではない", "引き算して「改善した」とは読まない", "仕様に書かれていなかった局面", "二段階にすると何を落とすか", "全員に両方を評価させ", "深く分析した人: 全員 (576 人)",
                              "畑の水やり (繰り返し)", "全員の熱中度として読まない", "灯台の島 (仕様の版: v3)", "Histrio の経験エンジンの写し", "強く好む人がいない"})
         CHECK(str::contains(report.body, text));
+    CHECK(!str::contains(report.body, "- 選抜:") && !str::contains(report.body, "抜き取りからの推定"));
     CHECK(!str::contains(report.body, "nan") && !str::contains(report.body, "null"));
 
     // 取りこぼしが計画書の暫定の線 (10%) に収まったかを、報告が自分で言う。
@@ -240,6 +243,23 @@ TEST_CASE("from two candidates to a report, without showing the spec at first si
     CHECK_EQ(app.json(app.call("GET", "/api/engagement"))["engagements"].size(), 1u);
     CHECK_EQ(app.call("DELETE", "/api/engagement/" + id).status, 200);
     CHECK_EQ(app.call("GET", "/api/engagement/" + id).status, 404);
+}
+
+TEST_CASE("the two-stage selection runs only when it is asked for") {
+    App app;
+    auto body = both();
+    body["mode"] = "two_stage";
+    const auto id = app.create(body);
+    const auto result = app.get(id)["result"];
+    CHECK_EQ(result["mode"].get<std::string>(), std::string("two_stage"));
+    CHECK(result["cost"]["deepPeople"].get<int>() < 576);
+    CHECK_EQ(result["llm"]["calls"].get<int>(), 4);  // 絞っても LLM の回数は減らない。
+    const auto report = app.call("GET", "/api/engagement/" + id + "/report");
+    for (const auto* text : {"- 選抜: 初見 70 点以上", "全員の推定", "抜き取りからの推定", "/ 576 人"}) CHECK(str::contains(report.body, text));
+    for (const auto* mode : {"first_only", "everyone"}) {
+        body["mode"] = mode;
+        CHECK_EQ(app.call("POST", "/api/engagement", body).status, 400);
+    }
 }
 
 TEST_CASE("the same first look is read once and shared") {

@@ -22,9 +22,6 @@ std::string factor_label(const std::vector<ConcernInfo>& concerns, FactorKind ki
     return concern_label(concerns, id);
 }
 
-std::string_view mode_id(EngagementMode mode) {
-    return mode == EngagementMode::first_only ? "first_only" : mode == EngagementMode::all_deep ? "all_deep" : "two_stage";
-}
 std::string_view mode_label(EngagementMode mode) {
     return mode == EngagementMode::first_only ? "全員 初見のみ" : mode == EngagementMode::all_deep ? "全員 深く分析" : "二段階";
 }
@@ -132,6 +129,8 @@ Json engagement_result_json(const Panel& panel, const std::vector<Candidate>& ca
     for (const auto& s : result.selection.strata) strata.push_back({{"people", s.people}, {"sampled", s.sampled}});
     return {{"engineVersion", ENGAGEMENT_VERSION},
             {"seed", std::to_string(options.seed)},
+            {"mode", mode_id(result.mode)},
+            {"modeLabel", mode_label(result.mode)},
             {"people", panel.people.size()},
             {"candidates", list},
             {"selection", {{"threshold", options.rule.threshold}, {"strongAt", options.params.strongAt}, {"strong", result.selection.strong},

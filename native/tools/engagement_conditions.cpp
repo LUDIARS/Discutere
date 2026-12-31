@@ -126,8 +126,8 @@ int main(int argc, char** argv) {
             blind.rule.auditMin = 0;
             double ms_two = 0, ms_full = 0;
             const auto full = timed(ms_full, [&] { return analyze_engagement(panel, pair, evaluate, options, EngagementMode::all_deep); });
-            const auto two = timed(ms_two, [&] { return analyze_engagement(panel, pair, evaluate, options); });
-            const auto no_audit = analyze_engagement(panel, pair, evaluate, blind);
+            const auto two = timed(ms_two, [&] { return analyze_engagement(panel, pair, evaluate, options, EngagementMode::two_stage); });
+            const auto no_audit = analyze_engagement(panel, pair, evaluate, blind, EngagementMode::two_stage);
             const auto rows = compare_conditions(panel, pair, evaluate, options);
             const auto& truth = full.deepPairs.at(0);
             const auto lean_of = [](const EngagementResult& e) { return e.deepPairs.empty() ? std::nullopt : std::optional(e.deepPairs[0].lean); };

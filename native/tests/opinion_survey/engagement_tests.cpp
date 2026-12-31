@@ -174,7 +174,7 @@ TEST_CASE("selection is fixed in advance, unions candidates and records the samp
     CHECK_EQ(panel.people.size(), 48u * 12u);
     const auto candidates = crossed();
     const auto evaluate = local_evaluator(panel.experiences);
-    const auto result = analyze_engagement(panel, candidates, evaluate, options());
+    const auto result = analyze_engagement(panel, candidates, evaluate, options(), EngagementMode::two_stage);
     const auto& selection = result.selection;
     CHECK(selection.strong > 0);
     for (const auto& stratum : selection.strata) CHECK_EQ(stratum.sampled, std::min(stratum.people, std::max<std::size_t>(12, (stratum.people + 9) / 10)));
@@ -193,17 +193,47 @@ TEST_CASE("selection is fixed in advance, unions candidates and records the samp
     CHECK(std::abs(back - static_cast<double>(panel.people.size())) < 1e-6);  // 抽出率で元の人数へ戻る。
     CHECK_EQ(result.cost.deepPeople, selection.deep());
 
-    const auto again = analyze_engagement(panel, candidates, evaluate, options());
+    const auto again = analyze_engagement(panel, candidates, evaluate, options(), EngagementMode::two_stage);
     for (std::size_t i = 0; i < panel.people.size(); ++i) CHECK(again.selection.picks[i].route == selection.picks[i].route);
 
     auto no_audit = options();
     no_audit.rule.auditRate = 0;
     no_audit.rule.auditMin = 0;
-    const auto keen = analyze_engagement(panel, candidates, evaluate, no_audit);
+    const auto keen = analyze_engagement(panel, candidates, evaluate, no_audit, EngagementMode::two_stage);
     CHECK(!keen.selection.coversPanel);
     CHECK(!keen.candidates[0].deepOfAll.has_value());
     CHECK(!keen.candidates[0].hiddenKeen.has_value());
     CHECK(!keen.deepPairs.at(0).wholePanel);
+}
+
+TEST_CASE("by default everyone is analyzed deeply, and the two scores stay apart") {
+    const auto panel = build_panel(bundled_personas(), 7);
+    const auto evaluate = local_evaluator(panel.experiences);
+    const auto result = analyze_engagement(panel, crossed(), evaluate, options());
+    CHECK(result.mode == EngagementMode::all_deep);
+    CHECK_EQ(result.cost.deepPeople, panel.people.size());
+    CHECK_EQ(result.selection.strong + result.selection.uncertain + result.selection.audited, 0u);
+    CHECK(result.selection.coversPanel);
+    CHECK(result.deepPairs.at(0).wholePanel);
+    for (std::size_t c = 0; c < 2; ++c) {
+        std::size_t hidden = 0, strong = 0;
+        for (std::size_t i = 0; i < panel.people.size(); ++i) {
+            const bool liked = *result.deeps[c][i]->engagement >= 70;
+            strong += liked ? 1 : 0;
+            hidden += liked && result.firsts[c][i].affinity < 70 ? 1 : 0;
+        }
+        const auto n = static_cast<double>(panel.people.size());
+        CHECK_EQ(result.candidates[c].deepOfAll->people, panel.people.size());
+        CHECK(std::abs(result.candidates[c].deepOfAll->strongShare - static_cast<double>(strong) / n) < 1e-9);
+        CHECK(std::abs(*result.candidates[c].hiddenKeen - static_cast<double>(hidden) / n) < 1e-9);  // 推定ではなく数えた値
+    }
+    CHECK(*result.candidates[1].hiddenKeen > 0);
+
+    // 初見の点は、だれを深く分析するかで変わらない。
+    const auto two = analyze_engagement(panel, crossed(), evaluate, options(), EngagementMode::two_stage);
+    CHECK_EQ(two.candidates[0].first.mean, result.candidates[0].first.mean);
+    CHECK_EQ(two.firstPairs.at(0).net.mid, result.firstPairs.at(0).net.mid);
+    CHECK_EQ(two.candidates[0].deepOfKeen->mean, result.candidates[0].deepOfKeen->mean);
 }
 
 TEST_CASE("the audit sample restores the whole panel") {
@@ -217,7 +247,7 @@ TEST_CASE("the audit sample restores the whole panel") {
         auto o = options();
         o.seed = static_cast<std::uint64_t>(seed);
         o.params.strongAt = 58;  // この資料では 70 点を超える人がほとんどいないので、線を下げて数える。
-        const auto two = analyze_engagement(panel, candidates, evaluate, o);
+        const auto two = analyze_engagement(panel, candidates, evaluate, o, EngagementMode::two_stage);
         const auto full = analyze_engagement(panel, candidates, evaluate, o, EngagementMode::all_deep);
         CHECK(two.selection.strata[0].people > 300);  // ほとんどの人は選ばれず、1 割だけ抜かれる。
         const auto &a = two.candidates[0], &truth = full.candidates[0];
@@ -250,7 +280,7 @@ TEST_CASE("the audit sample restores the whole panel") {
 
 TEST_CASE("people just below the line are added, nearest first") {
     const auto panel = build_panel(bundled_personas(), 7);
-    const auto result = analyze_engagement(panel, quiet(), local_evaluator(panel.experiences), options());
+    const auto result = analyze_engagement(panel, quiet(), local_evaluator(panel.experiences), options(), EngagementMode::two_stage);
     const auto gap = [&](std::size_t i) {
         double best = INFINITY;
         for (const auto& looks : result.firsts) best = std::min(best, (70 - looks[i].affinity) / looks[i].halfWidth);
@@ -284,11 +314,11 @@ TEST_CASE("the first look never sees the spec, and the deep look keeps the same 
         if (heard.empty()) heard = items;
         return local(personas, items);
     };
-    const auto before = analyze_engagement(panel, candidates, spy, options());
+    const auto before = analyze_engagement(panel, candidates, spy, options(), EngagementMode::two_stage);
     CHECK_EQ(heard.size(), 2u);  // 最初に聞くのは候補ごとのカードだけ。
     CHECK_EQ(heard[0].size(), candidates[0].card.claims.size());
     std::swap(candidates[0].reading, candidates[1].reading);
-    const auto after = analyze_engagement(panel, candidates, local_evaluator(panel.experiences), options());
+    const auto after = analyze_engagement(panel, candidates, local_evaluator(panel.experiences), options(), EngagementMode::two_stage);
     for (std::size_t i = 0; i < panel.people.size(); ++i) {
         CHECK(before.firsts[0][i].affinity == after.firsts[0][i].affinity);
         CHECK(before.selection.picks[i].route == after.selection.picks[i].route);
@@ -388,7 +418,7 @@ TEST_CASE("the three conditions are compared on the same people") {
     // 見た目は弱いが遊ぶと良い B を好む人は、初見の選抜から漏れる。二段階の多数派は抜き取りで取り戻す。
     CHECK(rows[1].keen > 0);
     CHECK(rows[2].missedKeen > 0);
-    const auto two = analyze_engagement(panel, crossed(), local_evaluator(panel.experiences), options());
+    const auto two = analyze_engagement(panel, crossed(), local_evaluator(panel.experiences), options(), EngagementMode::two_stage);
     const auto full = analyze_engagement(panel, crossed(), local_evaluator(panel.experiences), options(), EngagementMode::all_deep);
     std::size_t missed = 0;
     for (std::size_t i = 0; i < panel.people.size(); ++i) {
