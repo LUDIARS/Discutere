@@ -14,6 +14,12 @@ Json proposal_payload(const std::string& conclusion_id, const std::string& proje
                 {"observed_at", observed_at}};
 }, conclusion_id, project_code, target_key, summary, observed_at); /* augur-inject:contract-end:d0c90753 */ }
 
+Json management_event_payload(const std::string& event_key, const std::string& kind, const std::string& project_code,
+                              const std::string& target_key, const std::string& summary, std::int64_t observed_at) {
+    return Json{{"event_key", event_key}, {"source", "di"}, {"kind", kind}, {"project_code", project_code},
+                {"target_key", target_key}, {"origin", "ai"}, {"summary", summary}, {"observed_at", observed_at}};
+}
+
 std::optional<std::string> send_proposal(const std::string& base_url, const Json& payload, const ProposalFetch& fetch) {
     if (base_url.empty()) return "management_url_not_configured";
     const auto target = url::parse(base_url);

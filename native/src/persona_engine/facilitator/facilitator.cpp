@@ -328,6 +328,7 @@ void Facilitator::converge(const Discussion& d) {
     // Outbox と収束を同じ SQLite トランザクションで確定する。
     const auto scene = raw().transaction([&] {
         playtest::enqueue_playtest_proposal(raw(), d.gapId, summary, time::now_ms());
+        playtest::enqueue_discussion_concluded(raw(), d.gapId, summary, time::now_ms());
         close_gap(d.gapId);
         return end_converged_sessions(d.sessionId);
     });

@@ -65,6 +65,16 @@ env: `DISCUTERE_AUTOSEED_ENABLED` / `_INTERVAL_MS` / `_MAX_CONCURRENT` / `_SOURC
 
 `managementProposals.baseUrl` に Concordia のループバック origin (127.0.0.1 または ::1)、`managementProposals.projectCode` に配送対象プロジェクトを設定する。どちらも既定は空。env は `DISCUTERE_MANAGEMENT_PROPOSALS_BASE_URL` / `DISCUTERE_MANAGEMENT_PROPOSALS_PROJECT_CODE`。ゲームごとに送り先を分けるときは `managementProposals.projects` (env `DISCUTERE_MANAGEMENT_PROPOSALS_PROJECTS`、JSON オブジェクト) に `game_id → プロジェクトコード` を書く (例 `{"ice":"ICE","amicii":"Amicii"}`)。表にある game_id はその値、無い game_id は `projectCode` へ送る。送り先は最初の送信で行に固定し、表を変えても再送は同じプロジェクトへ送る。文字列でない値・空のキーは捨て、壊れた JSON は空の表として扱う。認証情報は送信せず、リダイレクトを追わない。15 秒ごとに配送対象を確認し、5 秒のタイムアウトまたはエラー時は状態と警告を残して 60 秒後から同じキーで再送する。未設定時も保留理由を記録して再試行する。
 
+### 一般の議論の収束通知 (CC-MGMT-02)
+
+`playtest-voices` 以外の議論が収束したときも、同じ永続 outbox から Concordia の
+`POST /v1/management/events` へ送る。`event_key=di:discussion-concluded:<gap ID>:<収束時刻ms>`、
+`source=di`、`kind=discussion-concluded`、`origin=ai`、`target_key=discussion/<gap ID>`、
+`summary` は結論要約 (最大 2000 UTF-16 単位)、`observed_at` は収束時刻。
+`project_code` は game_id の対応表 → 既定 `projectCode` の順で決め、初回配送時に固定する。
+送り先設定・再送・未設定時の保留は上の改善提案と同じ。`playtest-voices` 由来は
+`improvement_proposal` のみで、二重に送らない。
+
 ## 契約の観測（SPEC-DI-PLAYTEST-RUNTIME）
 
 C++ の受信形式、起動の閾値、配送イベントは `native/augur.contracts.json` に登録する。`native/src/playtest/contracts/contract_runtime.hpp` のランタイムは契約 ID と判定だけを記録する。後置条件を省略した場合も、戻り値のある処理と `void` 処理のどちらでも呼び出しを観測する。PR #4003（Actio `37ee6778-714c-4851-85dd-64da25da66a5`）の回帰確認では、両方を実体化する翻訳単位の Praesidium Clang 解析結果を確認する。

@@ -306,4 +306,32 @@ TEST_CASE("proposal outbox routes each game to its own Concordia project and fal
     CHECK_EQ(db->get("SELECT project_code FROM playtest_proposal_outbox WHERE gap_id = 'gap-a'")->str("project_code"), "Amicii");
 }
 
+TEST_CASE("discussion-concluded outbox covers non-playtest gaps and does not double-report playtest gaps") {
+    const auto db = sql::Database::open(":memory:");
+    db->exec("CREATE TABLE design_gaps (id TEXT PRIMARY KEY, game_id TEXT, evidence_json TEXT, status TEXT)");
+    db->run("INSERT INTO design_gaps VALUES (?, ?, ?, ?)", {"gap-gen", "", R"({"source":"genre"})", "closed"});
+    db->run("INSERT INTO design_gaps VALUES (?, ?, ?, ?)", {"gap-pt", "bestia", R"({"source":"auto:playtest-voices"})", "closed"});
+    ensure_proposal_outbox(*db);
+    enqueue_discussion_concluded(*db, "gap-gen", "結論です", 700);
+    enqueue_discussion_concluded(*db, "gap-gen", "別の結論", 701);
+    enqueue_discussion_concluded(*db, "gap-pt", "試遊の結論", 702);
+    CHECK_EQ(db->get("SELECT COUNT(*) AS n FROM playtest_proposal_outbox")->i64("n"), 1);
+    std::string body;
+    const ProposalFetch wire = [&](const http::ClientRequest& req) {
+        body = req.body;
+        http::ClientResponse r;
+        r.transport_ok = true;
+        r.status = 201;
+        r.body = R"({"event":{"event_key":"di:discussion-concluded:gap-gen:700"},"created":true})";
+        return r;
+    };
+    deliver_next_proposal(*db, {"http://127.0.0.1:11111", "General"}, 700, wire);
+    const auto payload = parse_json_or_throw(body);
+    CHECK((payload == Json{{"event_key", "di:discussion-concluded:gap-gen:700"}, {"source", "di"},
+                           {"kind", "discussion-concluded"}, {"project_code", "General"},
+                           {"target_key", "discussion/gap-gen"}, {"origin", "ai"}, {"summary", "結論です"},
+                           {"observed_at", 700}}));
+    CHECK_EQ(db->get("SELECT delivered_at FROM playtest_proposal_outbox")->i64("delivered_at"), 700);
+}
+
 int main() { return di::test::run_all(); }
